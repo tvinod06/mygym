@@ -55,7 +55,17 @@ export class GymHouseholdDO extends DurableObject<Env> {
           entry_type TEXT NOT NULL,
           day_number INTEGER NOT NULL,
           day_title TEXT NOT NULL,
-          duration_minutes INTEGER
+          duration_minutes INTEGER,
+          calories_burned INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS weight_logs (
+          entry_key TEXT PRIMARY KEY,
+          profile_id TEXT NOT NULL,
+          entry_id TEXT NOT NULL,
+          date_iso TEXT NOT NULL,
+          weight_kg REAL NOT NULL,
+          note TEXT
         );
 
         CREATE TABLE IF NOT EXISTS active_training (
@@ -70,6 +80,15 @@ export class GymHouseholdDO extends DurableObject<Env> {
           updated_at TEXT NOT NULL
         );
       `);
+
+      // Safe schema upgrade if workout_history existed prior to calories_burned
+      const cols = this.ctx.storage.sql
+        .exec<{ name: string }>('PRAGMA table_info(workout_history)')
+        .toArray()
+        .map((c) => c.name);
+      if (!cols.includes('calories_burned')) {
+        this.ctx.storage.sql.exec('ALTER TABLE workout_history ADD COLUMN calories_burned INTEGER');
+      }
     });
   }
 
@@ -100,6 +119,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
         day_number: number;
         day_title: string;
         duration_minutes: number | null;
+        calories_burned: number | null;
       }>('SELECT * FROM workout_history ORDER BY date_iso ASC')
       .toArray();
 
@@ -113,8 +133,31 @@ export class GymHouseholdDO extends DurableObject<Env> {
         dayNumber: row.day_number,
         dayTitle: row.day_title,
         durationMinutes: row.duration_minutes ?? undefined,
+        caloriesBurned: row.calories_burned ?? undefined,
       });
       historyByProfile.set(row.profile_id, list);
+    }
+
+    const weightRows = this.ctx.storage.sql
+      .exec<{
+        profile_id: string;
+        entry_id: string;
+        date_iso: string;
+        weight_kg: number;
+        note: string | null;
+      }>('SELECT * FROM weight_logs ORDER BY date_iso ASC')
+      .toArray();
+
+    const weightByProfile = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of weightRows) {
+      const list = weightByProfile.get(row.profile_id) ?? [];
+      list.push({
+        id: row.entry_id,
+        dateISO: row.date_iso,
+        weightKg: row.weight_kg,
+        note: row.note ?? undefined,
+      });
+      weightByProfile.set(row.profile_id, list);
     }
 
     const rawProfiles = JSON.parse(metaRow.profiles_json) as Array<Record<string, unknown>>;
@@ -123,6 +166,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
       return {
         ...p,
         history: historyByProfile.get(id) ?? (Array.isArray(p.history) ? p.history : []),
+        weightLog: weightByProfile.get(id) ?? (Array.isArray(p.weightLog) ? p.weightLog : []),
       };
     });
 
@@ -181,6 +225,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
     const profilesWithoutHistory = payload.profiles.map((p) => {
       const copy = { ...p };
       delete copy.history;
+      delete copy.weightLog;
       return copy;
     });
 
@@ -208,8 +253,9 @@ export class GymHouseholdDO extends DurableObject<Env> {
       now,
     );
 
-    // Replace normalized calendar/workout history table atomically
+    // Replace normalized calendar/workout history & weight_logs tables atomically
     this.ctx.storage.sql.exec('DELETE FROM workout_history');
+    this.ctx.storage.sql.exec('DELETE FROM weight_logs');
     for (const profile of payload.profiles) {
       const pid = String(profile.id);
       const history = Array.isArray(profile.history)
@@ -221,14 +267,15 @@ export class GymHouseholdDO extends DurableObject<Env> {
         const entryKey = `${pid}:${dateISO}`;
         this.ctx.storage.sql.exec(
           `INSERT INTO workout_history (
-            entry_key, profile_id, entry_id, date_iso, entry_type, day_number, day_title, duration_minutes
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            entry_key, profile_id, entry_id, date_iso, entry_type, day_number, day_title, duration_minutes, calories_burned
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(entry_key) DO UPDATE SET
             entry_id = excluded.entry_id,
             entry_type = excluded.entry_type,
             day_number = excluded.day_number,
             day_title = excluded.day_title,
-            duration_minutes = excluded.duration_minutes`,
+            duration_minutes = excluded.duration_minutes,
+            calories_burned = excluded.calories_burned`,
           entryKey,
           pid,
           String(h.id ?? entryKey),
@@ -237,6 +284,31 @@ export class GymHouseholdDO extends DurableObject<Env> {
           Number(h.dayNumber ?? 1),
           String(h.dayTitle ?? ''),
           h.durationMinutes !== undefined ? Number(h.durationMinutes) : null,
+          h.caloriesBurned !== undefined ? Number(h.caloriesBurned) : null,
+        );
+      }
+
+      const weightLog = Array.isArray(profile.weightLog)
+        ? (profile.weightLog as Array<Record<string, unknown>>)
+        : [];
+      for (const w of weightLog) {
+        const dateISO = String(w.dateISO ?? '');
+        if (!dateISO) continue;
+        const entryKey = `${pid}:${dateISO}`;
+        this.ctx.storage.sql.exec(
+          `INSERT INTO weight_logs (
+            entry_key, profile_id, entry_id, date_iso, weight_kg, note
+          ) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(entry_key) DO UPDATE SET
+            entry_id = excluded.entry_id,
+            weight_kg = excluded.weight_kg,
+            note = excluded.note`,
+          entryKey,
+          pid,
+          String(w.id ?? entryKey),
+          dateISO,
+          Number(w.weightKg ?? 0),
+          w.note !== undefined ? String(w.note) : null,
         );
       }
     }

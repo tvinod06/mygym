@@ -49,6 +49,7 @@ export interface PartnerAssignment {
   reps: string;
   loadHint: string;
   plateHint: string;
+  met: number;
   pattern: MovementPattern;
   youtubeVideoId: string;
 }
@@ -63,6 +64,7 @@ export interface ExerciseItem {
   workSeconds: number;
   restSeconds: number;
   demoSeconds: number;
+  met: number;
   equipment: Equipment[];
   pattern: MovementPattern;
   photoUrl: string;
@@ -92,6 +94,14 @@ export interface HistoryEntry {
   dayNumber: number;
   dayTitle: string;
   durationMinutes?: number;
+  caloriesBurned?: number;
+}
+
+export interface WeightLogEntry {
+  id: string;
+  dateISO: string;
+  weightKg: number;
+  note?: string;
 }
 
 export interface UserProfile {
@@ -110,6 +120,7 @@ export interface UserProfile {
   programCursor: number; // 0..4 index into core 5-day sequence
   restOffsetDays: number;
   history: HistoryEntry[];
+  weightLog?: WeightLogEntry[];
 }
 
 export type SessionMode = 'together' | 'solo';

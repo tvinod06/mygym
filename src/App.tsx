@@ -7,6 +7,7 @@ import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
 import { SessionStartModal } from './components/SessionStartModal';
+import { WeightCheckinModal } from './components/WeightCheckinModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
 import {
   fetchCloudHouseholdState,
@@ -27,10 +28,14 @@ import {
 } from './lib/storage';
 import {
   completeWorkoutDayForProfiles,
+  estimateDayCalories,
+  estimateExerciseCalories,
   getEquipmentOverlap,
   getRollingPlanSlots,
   getWeeklyStats,
+  isWeeklyWeightCheckinDue,
   logRestDayForProfiles,
+  logWeightCheckinForProfile,
   setCalendarDayStatus,
 } from './lib/workoutEngine';
 import type { GuideMode, MediaAppKey, SessionMode, TimerPhase, UserProfile } from './types/gym';
@@ -96,6 +101,7 @@ export function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [muscleModalOpen, setMuscleModalOpen] = useState(false);
+  const [weightModalOpen, setWeightModalOpen] = useState(false);
 
   const activeDay = FIVE_DAY_PROGRAM[selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
   const activeExercise =
@@ -619,6 +625,10 @@ export function App() {
           setMuscleModalOpen(false);
           return;
         }
+        if (weightModalOpen) {
+          setWeightModalOpen(false);
+          return;
+        }
         if (restModalOpen) {
           setRestModalOpen(false);
           return;
@@ -684,6 +694,7 @@ export function App() {
     restModalOpen,
     sessionModalOpen,
     stageFullscreen,
+    weightModalOpen,
   ]);
 
   const activeStats = getWeeklyStats(activeProfile);
@@ -691,9 +702,47 @@ export function App() {
   const p2Stats = getWeeklyStats(partnerBProfile);
 
   const equipTagText = formatEquipmentGroup(activeExercise.equipment);
+  const activeDayCalories = estimateDayCalories(
+    activeDay,
+    activeProfile.currentWeightKg,
+    activeProfile.id,
+  );
+  const activeExerciseCalories = estimateExerciseCalories(
+    activeExercise,
+    activeProfile.currentWeightKg,
+    sessionMode === 'together'
+      ? activeProfile.id === partnerBProfile.id
+        ? 'B'
+        : 'A'
+      : 'solo',
+  );
+  const partnerACalories = estimateExerciseCalories(
+    activeExercise,
+    partnerAProfile.currentWeightKg,
+    'A',
+  );
+  const partnerBCalories = estimateExerciseCalories(
+    activeExercise,
+    partnerBProfile.currentWeightKg,
+    'B',
+  );
+  const weightCheckinStatus = isWeeklyWeightCheckinDue(partnerAProfile);
+
+  const anyModalOpen =
+    sessionModalOpen ||
+    restModalOpen ||
+    profileModalOpen ||
+    calendarModalOpen ||
+    muscleModalOpen ||
+    weightModalOpen;
 
   return (
-    <div ref={shellRef} className={`tv-shell ${oledShiftEnabled ? 'oled-shift' : ''}`}>
+    <div
+      ref={shellRef}
+      className={`tv-shell ${oledShiftEnabled ? 'oled-shift' : ''} ${
+        anyModalOpen ? 'modal-active' : ''
+      }`}
+    >
       {/* Top Bar */}
       <header className="topbar">
         <div className="topbar-left">
@@ -749,6 +798,11 @@ export function App() {
 
           <button className="rest-action-btn" onClick={() => setMuscleModalOpen(true)}>
             <span>14/14 Muscles</span>
+          </button>
+
+          <button className="rest-action-btn" onClick={() => setWeightModalOpen(true)}>
+            {weightCheckinStatus.due && <span className="due-dot" title="Weekly weigh-in due" />}
+            <span>Weigh-In</span>
           </button>
 
           <button className="rest-action-btn" onClick={() => setRestModalOpen(true)}>
@@ -820,6 +874,7 @@ export function App() {
                   </span>
                   <span className="equipment-tag">{equipTagText}</span>
                   <span className="equipment-tag">{activeExercise.muscleGroup}</span>
+                  <span className="calorie-tag">~{activeExerciseCalories} kcal</span>
                   {timerRunning && timerPhase === 'demo' && (
                     <span className="demo-phase-badge">
                       Form Demo · {demoLeft}s before Work
@@ -914,7 +969,7 @@ export function App() {
                           {activeExercise.partnerA.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          {activeExercise.partnerA.loadHint} · {activeExercise.partnerA.plateHint}
+                          {activeExercise.partnerA.loadHint} · {activeExercise.partnerA.plateHint} · ~{partnerACalories} kcal
                         </span>
                       </div>
                     </div>
@@ -937,7 +992,7 @@ export function App() {
                           {activeExercise.partnerB.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          {activeExercise.partnerB.loadHint} · {activeExercise.partnerB.plateHint}
+                          {activeExercise.partnerB.loadHint} · {activeExercise.partnerB.plateHint} · ~{partnerBCalories} kcal
                         </span>
                       </div>
                     </div>
@@ -1161,7 +1216,9 @@ export function App() {
                     {slot.isTodayLoggedRest ? 'Rest Logged' : slot.day.shortTitle}
                   </div>
                   <div className="day-equip">
-                    {slot.isTodayLoggedRest ? 'Sequence preserved' : slot.day.equipSummary}
+                    {slot.isTodayLoggedRest
+                      ? 'Sequence preserved'
+                      : `~${estimateDayCalories(slot.day, activeProfile.currentWeightKg, activeProfile.id)} kcal · ${slot.day.equipSummary}`}
                   </div>
                 </button>
               );
@@ -1179,7 +1236,9 @@ export function App() {
                   ? `Together · ${partnerAProfile.name} & ${partnerBProfile.name}`
                   : `${activeProfile.name} · ${activeProfile.goalTitle}`}
               </span>
-              <span className="panel-meta">{activeDay.estimatedMinutes} min today</span>
+              <span className="panel-meta">
+                {activeDay.estimatedMinutes} min · ~{activeDayCalories} kcal
+              </span>
             </div>
 
             {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
@@ -1336,6 +1395,18 @@ export function App() {
       />
 
       <MuscleCoverageModal open={muscleModalOpen} onClose={() => setMuscleModalOpen(false)} />
+
+      <WeightCheckinModal
+        open={weightModalOpen}
+        profiles={profiles}
+        defaultProfileId={partnerAProfile.id}
+        onLogWeight={(profileId, weightKg, note) => {
+          setProfiles((prev) => logWeightCheckinForProfile(prev, profileId, weightKg, note));
+          const who = profiles.find((p) => p.id === profileId)?.name ?? 'User';
+          setStatusBanner(`${who} weigh-in saved: ${weightKg} kg`);
+        }}
+        onClose={() => setWeightModalOpen(false)}
+      />
     </div>
   );
 }

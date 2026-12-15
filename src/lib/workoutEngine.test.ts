@@ -3,10 +3,14 @@ import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
 import {
   auditFullBodyMuscleCoverage,
   completeWorkoutDayForProfiles,
+  estimateDayCalories,
+  estimateExerciseCalories,
   getEquipmentOverlap,
   getRollingPlanSlots,
   getWeeklyStats,
+  isWeeklyWeightCheckinDue,
   logRestDayForProfiles,
+  logWeightCheckinForProfile,
   parseCustomMediaUrl,
   setCalendarDayStatus,
   validateProgramNoConflicts,
@@ -81,5 +85,23 @@ describe('workoutEngine', () => {
     const sp = parseCustomMediaUrl('https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP');
     expect(sp.app).toBe('spotify');
     expect(sp.embedUrl).toContain('open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP');
+  });
+
+  it('estimates MET calories per exercise and day and tracks weekly weight check-ins', () => {
+    const day1 = FIVE_DAY_PROGRAM[0];
+    const exCals = estimateExerciseCalories(day1.exercises[0], 87, 'A');
+    const dayCals = estimateDayCalories(day1, 87, 'me');
+    expect(exCals).toBeGreaterThan(25);
+    expect(dayCals).toBeGreaterThan(180);
+
+    const week1 = new Date('2026-12-07T18:00:00Z');
+    const week2 = new Date('2026-12-14T18:00:00Z');
+    const afterCheckin = logWeightCheckinForProfile(DEFAULT_PROFILES, 'me', 85.8, 'Week 1', week1);
+    expect(afterCheckin[0].currentWeightKg).toBe(85.8);
+    expect(afterCheckin[0].weightLog).toHaveLength(1);
+
+    expect(isWeeklyWeightCheckinDue(afterCheckin[0], week1).due).toBe(false);
+    expect(isWeeklyWeightCheckinDue(afterCheckin[0], week2).due).toBe(true);
+    expect(isWeeklyWeightCheckinDue(afterCheckin[1], week2).due).toBe(false);
   });
 });

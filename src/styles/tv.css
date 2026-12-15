@@ -1266,6 +1266,66 @@ input {
   color: var(--accent-gold);
 }
 
+.due-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--accent-gold);
+  display: inline-block;
+}
+
+.calorie-tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(212, 187, 121, 0.14);
+  border: 1px solid rgba(212, 187, 121, 0.35);
+  color: var(--accent-gold);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.weight-chart-box {
+  background: var(--surface-dark);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+  padding: 8px 10px;
+}
+
+.weight-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.weight-big-input {
+  width: 110px;
+  text-align: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  border: 1px solid var(--rule-strong);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.weight-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--surface-dark);
+  border-radius: var(--radius-card);
+  padding: 10px 12px;
+}
+
+.weight-history-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-lead);
+}
+
 .media-url-input {
   flex: 1;
   min-width: 0;
@@ -1325,6 +1385,10 @@ input {
 .queue-app {
   font-size: 11px;
   color: var(--ink-subtle);
+}
+
+.tv-shell.modal-active iframe {
+  visibility: hidden;
 }
 
 /* Modals */

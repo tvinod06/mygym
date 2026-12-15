@@ -7,6 +7,7 @@ import type {
   HistoryEntry,
   RollingDaySlot,
   UserProfile,
+  WeightLogEntry,
   WorkoutDay,
 } from '../types/gym';
 
@@ -219,6 +220,7 @@ export function completeWorkoutDayForProfiles(
       return profile;
     }
     const filteredHistory = profile.history.filter((h) => h.dateISO !== dateISO);
+    const caloriesBurned = estimateDayCalories(completedDay, profile.currentWeightKg, profile.id);
     const entry: HistoryEntry = {
       id: `done-${dateISO}-${profile.id}-${Date.now()}`,
       dateISO,
@@ -226,8 +228,8 @@ export function completeWorkoutDayForProfiles(
       dayNumber: completedDay.dayNumber,
       dayTitle: completedDay.shortTitle,
       durationMinutes: completedDay.estimatedMinutes,
+      caloriesBurned,
     };
-    // Optional Day 6 does not break or skip the 5-day core rolling pointer
     const nextCursor = completedDay.isOptional
       ? profile.programCursor
       : (dayIndex + 1) % coreCount;
@@ -237,6 +239,103 @@ export function completeWorkoutDayForProfiles(
       history: [...filteredHistory, entry],
     };
   });
+}
+
+// Standard ACSM Metabolic Equivalent formula: kcal/min = (MET * 3.5 * weightKg) / 200
+export function estimateCalories(
+  met: number,
+  weightKg: number,
+  durationMinutes: number,
+): number {
+  const safeWeight = Math.max(35, weightKg);
+  const safeDuration = Math.max(0, durationMinutes);
+  return Math.round(((met * 3.5 * safeWeight) / 200) * safeDuration);
+}
+
+export function estimateExerciseCalories(
+  exercise: ExerciseItem,
+  weightKg: number,
+  partnerRole: 'solo' | 'A' | 'B' = 'solo',
+): number {
+  const met =
+    partnerRole === 'A'
+      ? exercise.partnerA.met
+      : partnerRole === 'B'
+        ? exercise.partnerB.met
+        : exercise.met;
+  // Include active work sets + active rest recovery time (avg ~1.8 MET rest between sets)
+  const activeMins = (exercise.setsCount * exercise.workSeconds) / 60;
+  const restMins = (exercise.setsCount * exercise.restSeconds) / 60;
+  const setupMins = 1.5;
+  return (
+    estimateCalories(met, weightKg, activeMins + setupMins) +
+    estimateCalories(1.8, weightKg, restMins)
+  );
+}
+
+export function estimateDayCalories(
+  day: WorkoutDay,
+  weightKg: number,
+  profileId?: string,
+): number {
+  const role: 'solo' | 'A' | 'B' =
+    profileId === 'me' ? 'A' : profileId === 'wife' ? 'B' : 'solo';
+  return day.exercises.reduce(
+    (sum, ex) => sum + estimateExerciseCalories(ex, weightKg, role),
+    0,
+  );
+}
+
+export function logWeightCheckinForProfile(
+  profiles: UserProfile[],
+  profileId: string,
+  weightKg: number,
+  note?: string,
+  now = new Date(),
+): UserProfile[] {
+  const dateISO = getTodayISO(now);
+  const rounded = Number(weightKg.toFixed(1));
+  return profiles.map((profile) => {
+    if (profile.id !== profileId) return profile;
+    const existing = profile.weightLog ?? [];
+    const withoutToday = existing.filter((w) => w.dateISO !== dateISO);
+    const entry: WeightLogEntry = {
+      id: `wt-${dateISO}-${profile.id}`,
+      dateISO,
+      weightKg: rounded,
+      note: note?.trim() || undefined,
+    };
+    const sorted = [...withoutToday, entry].sort((a, b) =>
+      a.dateISO.localeCompare(b.dateISO),
+    );
+    return {
+      ...profile,
+      currentWeightKg: rounded,
+      weightLog: sorted,
+    };
+  });
+}
+
+export function isWeeklyWeightCheckinDue(
+  profile: UserProfile,
+  now = new Date(),
+): { due: boolean; daysSinceLast: number | null; lastDateISO: string | null } {
+  if (profile.goalMode !== 'lose_weight') {
+    return { due: false, daysSinceLast: null, lastDateISO: null };
+  }
+  const log = profile.weightLog ?? [];
+  if (log.length === 0) {
+    return { due: true, daysSinceLast: null, lastDateISO: null };
+  }
+  const latest = [...log].sort((a, b) => b.dateISO.localeCompare(a.dateISO))[0];
+  const lastTime = new Date(`${latest.dateISO}T12:00:00Z`).getTime();
+  const nowTime = new Date(`${getTodayISO(now)}T12:00:00Z`).getTime();
+  const diffDays = Math.floor((nowTime - lastTime) / (1000 * 60 * 60 * 24));
+  return {
+    due: diffDays >= 7,
+    daysSinceLast: Math.max(0, diffDays),
+    lastDateISO: latest.dateISO,
+  };
 }
 
 export function setCalendarDayStatus(
