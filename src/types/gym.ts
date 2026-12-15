@@ -1,5 +1,7 @@
 export type Equipment = 'treadmill' | 'bench' | 'dumbbells' | 'barbell';
 
+export type EquipmentStation = 'bench_barbell' | 'dumbbells' | 'treadmill';
+
 export type MuscleGroup =
   | 'Chest'
   | 'Shoulders'
@@ -22,6 +24,8 @@ export type MovementPattern =
   | 'lunge'
   | 'hip_thrust';
 
+export type GoalMode = 'lose_weight' | 'build_fit';
+
 export interface PartnerAssignment {
   exerciseName: string;
   equipment: Equipment[];
@@ -29,6 +33,7 @@ export interface PartnerAssignment {
   reps: string;
   loadHint: string;
   pattern: MovementPattern;
+  youtubeVideoId: string;
 }
 
 export interface ExerciseItem {
@@ -39,12 +44,12 @@ export interface ExerciseItem {
   repsLabel: string;
   workSeconds: number;
   restSeconds: number;
+  demoSeconds: number;
   equipment: Equipment[];
   pattern: MovementPattern;
   photoUrl: string;
   photoAlt: string;
   cues: string[];
-  youtubeFormQuery: string;
   youtubeFormVideoId: string;
   partnerA: PartnerAssignment;
   partnerB: PartnerAssignment;
@@ -74,6 +79,7 @@ export interface UserProfile {
   id: string;
   name: string;
   avatarUrl: string;
+  goalMode: GoalMode;
   goalTitle: string;
   startWeightKg: number;
   currentWeightKg: number;
@@ -83,12 +89,13 @@ export interface UserProfile {
   weeklyTargetDays: number;
   weeklyTargetMinutes: number;
   programCursor: number; // 0..4 index into the 5-day sequence
-  restOffsetDays: number; // how many flexible rest/skip days shifted the rolling calendar
+  restOffsetDays: number; // flexible rest/skip day counter
   history: HistoryEntry[];
 }
 
 export type SessionMode = 'together' | 'solo';
 export type GuideMode = 'photo' | 'demo' | 'video';
+export type TimerPhase = 'demo' | 'work' | 'rest';
 export type MediaAppKey = 'youtube' | 'ytmusic' | 'spotify' | 'netflix';
 
 export interface RollingDaySlot {

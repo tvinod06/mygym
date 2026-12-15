@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import type { UserProfile } from '../types/gym';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { GoalMode, UserProfile } from '../types/gym';
 
 interface ProfileSettingsModalProps {
   open: boolean;
@@ -22,34 +22,61 @@ export function ProfileSettingsModal({
   const current = profiles.find((p) => p.id === selectedId) ?? profiles[0];
 
   const [name, setName] = useState(current.name);
+  const [goalMode, setGoalMode] = useState<GoalMode>(current.goalMode);
   const [goalTitle, setGoalTitle] = useState(current.goalTitle);
   const [currentWeightKg, setCurrentWeightKg] = useState(String(current.currentWeightKg));
   const [targetWeightKg, setTargetWeightKg] = useState(String(current.targetWeightKg));
-  const [muscleMassKg, setMuscleMassKg] = useState(String(current.muscleMassKg));
-  const [targetMuscleMassKg, setTargetMuscleMassKg] = useState(String(current.targetMuscleMassKg));
-
-  if (!open) return null;
+  const [weeklyTargetDays, setWeeklyTargetDays] = useState(String(current.weeklyTargetDays));
+  const [weeklyTargetMinutes, setWeeklyTargetMinutes] = useState(
+    String(current.weeklyTargetMinutes),
+  );
 
   const syncFields = (profile: UserProfile) => {
     setSelectedId(profile.id);
     setName(profile.name);
+    setGoalMode(profile.goalMode);
     setGoalTitle(profile.goalTitle);
     setCurrentWeightKg(String(profile.currentWeightKg));
     setTargetWeightKg(String(profile.targetWeightKg));
-    setMuscleMassKg(String(profile.muscleMassKg));
-    setTargetMuscleMassKg(String(profile.targetMuscleMassKg));
+    setWeeklyTargetDays(String(profile.weeklyTargetDays));
+    setWeeklyTargetMinutes(String(profile.weeklyTargetMinutes));
+  };
+
+  useEffect(() => {
+    if (open) {
+      const target = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
+      if (target) syncFields(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeProfileId]);
+
+  if (!open) return null;
+
+  const handleGoalModeChange = (mode: GoalMode) => {
+    setGoalMode(mode);
+    if (mode === 'build_fit') {
+      setTargetWeightKg(currentWeightKg);
+      if (goalTitle.toLowerCase().includes('loss')) {
+        setGoalTitle('Get Fit & Strong');
+      }
+    } else if (goalTitle === 'Get Fit & Strong') {
+      setGoalTitle('Fat Loss & Muscle');
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const curW = Number(currentWeightKg) || current.currentWeightKg;
+    const tgtW = goalMode === 'build_fit' ? curW : Number(targetWeightKg) || current.targetWeightKg;
     onSaveProfile({
       ...current,
       name: name.trim() || current.name,
+      goalMode,
       goalTitle: goalTitle.trim() || current.goalTitle,
-      currentWeightKg: Number(currentWeightKg) || current.currentWeightKg,
-      targetWeightKg: Number(targetWeightKg) || current.targetWeightKg,
-      muscleMassKg: Number(muscleMassKg) || current.muscleMassKg,
-      targetMuscleMassKg: Number(targetMuscleMassKg) || current.targetMuscleMassKg,
+      currentWeightKg: curW,
+      targetWeightKg: tgtW,
+      weeklyTargetDays: Math.min(7, Math.max(1, Number(weeklyTargetDays) || 5)),
+      weeklyTargetMinutes: Math.max(60, Number(weeklyTargetMinutes) || 250),
     });
     onClose();
   };
@@ -60,9 +87,10 @@ export function ProfileSettingsModal({
       id: `user-${Date.now()}`,
       name: `Member ${idx}`,
       avatarUrl: idx % 2 === 0 ? '/images/juice-7.jpg' : '/images/juice-6.jpg',
-      goalTitle: 'Strength & Conditioning',
-      startWeightKg: 72,
-      currentWeightKg: 72,
+      goalMode: 'build_fit',
+      goalTitle: 'Get Fit & Strong',
+      startWeightKg: 68,
+      currentWeightKg: 68,
       targetWeightKg: 68,
       muscleMassKg: 48,
       targetMuscleMassKg: 50,
@@ -85,7 +113,7 @@ export function ProfileSettingsModal({
     >
       <div className="modal-card">
         <h2 className="modal-title" id="profileModalTitle">
-          Profiles &amp; Weight Goals
+          Update Profile &amp; Fitness Goal
         </h2>
 
         <div className="profile-group" style={{ flexWrap: 'wrap' }}>
@@ -106,6 +134,28 @@ export function ProfileSettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="modal-options">
+          <div className="modal-field">
+            <label>Primary Fitness Preference</label>
+            <div className="mode-toggle" role="group" aria-label="Primary Goal Mode">
+              <button
+                type="button"
+                className={`mode-btn ${goalMode === 'lose_weight' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => handleGoalModeChange('lose_weight')}
+              >
+                Lose Weight + Muscle
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${goalMode === 'build_fit' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => handleGoalModeChange('build_fit')}
+              >
+                Get Fit (No Weight Loss)
+              </button>
+            </div>
+          </div>
+
           <div className="modal-field-grid">
             <div className="modal-field">
               <label htmlFor="profNameInput">Profile Name</label>
@@ -116,7 +166,7 @@ export function ProfileSettingsModal({
               />
             </div>
             <div className="modal-field">
-              <label htmlFor="profGoalInput">Fitness Goal</label>
+              <label htmlFor="profGoalInput">Goal Label</label>
               <input
                 id="profGoalInput"
                 value={goalTitle}
@@ -136,39 +186,42 @@ export function ProfileSettingsModal({
                 onChange={(e) => setCurrentWeightKg(e.target.value)}
               />
             </div>
-            <div className="modal-field">
-              <label htmlFor="profTargetWeight">Target Weight (kg)</label>
-              <input
-                id="profTargetWeight"
-                type="number"
-                step="0.1"
-                value={targetWeightKg}
-                onChange={(e) => setTargetWeightKg(e.target.value)}
-              />
-            </div>
+
+            {goalMode === 'lose_weight' ? (
+              <div className="modal-field">
+                <label htmlFor="profTargetWeight">Target Weight (kg)</label>
+                <input
+                  id="profTargetWeight"
+                  type="number"
+                  step="0.1"
+                  value={targetWeightKg}
+                  onChange={(e) => setTargetWeightKg(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="modal-field">
+                <label htmlFor="profTargetMin">Weekly Active Goal (min)</label>
+                <input
+                  id="profTargetMin"
+                  type="number"
+                  step="10"
+                  value={weeklyTargetMinutes}
+                  onChange={(e) => setWeeklyTargetMinutes(e.target.value)}
+                />
+              </div>
+            )}
           </div>
 
-          <div className="modal-field-grid">
-            <div className="modal-field">
-              <label htmlFor="profMuscle">Current Muscle (kg)</label>
-              <input
-                id="profMuscle"
-                type="number"
-                step="0.1"
-                value={muscleMassKg}
-                onChange={(e) => setMuscleMassKg(e.target.value)}
-              />
-            </div>
-            <div className="modal-field">
-              <label htmlFor="profTargetMuscle">Target Muscle (kg)</label>
-              <input
-                id="profTargetMuscle"
-                type="number"
-                step="0.1"
-                value={targetMuscleMassKg}
-                onChange={(e) => setTargetMuscleMassKg(e.target.value)}
-              />
-            </div>
+          <div className="modal-field">
+            <label htmlFor="profWeeklyDays">Target Workout Days / Week</label>
+            <input
+              id="profWeeklyDays"
+              type="number"
+              min="1"
+              max="7"
+              value={weeklyTargetDays}
+              onChange={(e) => setWeeklyTargetDays(e.target.value)}
+            />
           </div>
 
           <div className="modal-actions-end">
@@ -176,7 +229,7 @@ export function ProfileSettingsModal({
               Cancel
             </button>
             <button type="submit" className="modal-save">
-              Save Goal
+              Save Profile
             </button>
           </div>
         </form>

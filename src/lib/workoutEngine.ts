@@ -1,5 +1,6 @@
 import type {
   Equipment,
+  EquipmentStation,
   ExerciseItem,
   HistoryEntry,
   RollingDaySlot,
@@ -7,9 +8,25 @@ import type {
   WorkoutDay,
 } from '../types/gym';
 
-export function getEquipmentOverlap(a: Equipment[], b: Equipment[]): Equipment[] {
-  const setB = new Set(b);
-  return a.filter((item) => setB.has(item));
+// Weight bench has the barbell stand attached, so bench + barbell share one physical station
+export function toEquipmentStations(equipment: Equipment[]): EquipmentStation[] {
+  const stations = new Set<EquipmentStation>();
+  for (const item of equipment) {
+    if (item === 'bench' || item === 'barbell') {
+      stations.add('bench_barbell');
+    } else if (item === 'dumbbells') {
+      stations.add('dumbbells');
+    } else if (item === 'treadmill') {
+      stations.add('treadmill');
+    }
+  }
+  return Array.from(stations);
+}
+
+export function getEquipmentOverlap(a: Equipment[], b: Equipment[]): EquipmentStation[] {
+  const stationsA = toEquipmentStations(a);
+  const stationsB = new Set(toEquipmentStations(b));
+  return stationsA.filter((station) => stationsB.has(station));
 }
 
 export function isPartnerPairValid(exercise: ExerciseItem): boolean {
@@ -22,9 +39,9 @@ export function isPartnerPairValid(exercise: ExerciseItem): boolean {
 
 export function validateProgramNoConflicts(program: WorkoutDay[]): {
   valid: boolean;
-  violations: Array<{ dayId: string; exerciseId: string; overlap: Equipment[] }>;
+  violations: Array<{ dayId: string; exerciseId: string; overlap: EquipmentStation[] }>;
 } {
-  const violations: Array<{ dayId: string; exerciseId: string; overlap: Equipment[] }> = [];
+  const violations: Array<{ dayId: string; exerciseId: string; overlap: EquipmentStation[] }> = [];
   for (const day of program) {
     for (const ex of day.exercises) {
       const overlap = getEquipmentOverlap(ex.partnerA.equipment, ex.partnerB.equipment);
@@ -59,13 +76,10 @@ export function getRollingPlanSlots(
       .map((entry) => entry.dayNumber),
   );
 
-  // Rolling 5-day view anchored at the user's current program cursor,
-  // preserving sequence 1..5 even when 1-2 flexible rest days are logged.
   return Array.from({ length: program.length }, (_, offset) => {
     const programIndex = (profile.programCursor + offset) % program.length;
     const day = program[programIndex];
     const projected = new Date(baseDate);
-    // If today is logged as rest, shift the next session forward +1 calendar day
     const calendarShift = offset + (todayLoggedRest ? 1 : 0);
     projected.setDate(projected.getDate() + calendarShift);
 
@@ -95,12 +109,7 @@ export function logRestDayForProfiles(
     if (target !== 'all' && profile.id !== target) {
       return profile;
     }
-    const alreadyRestToday = profile.history.some(
-      (h) => h.dateISO === dateISO && h.type === 'rest',
-    );
-    if (alreadyRestToday) {
-      return profile;
-    }
+    const filteredHistory = profile.history.filter((h) => h.dateISO !== dateISO);
     const entry: HistoryEntry = {
       id: `rest-${dateISO}-${profile.id}`,
       dateISO,
@@ -111,8 +120,7 @@ export function logRestDayForProfiles(
     return {
       ...profile,
       restOffsetDays: profile.restOffsetDays + 1,
-      history: [...profile.history, entry],
-      // Note: programCursor intentionally stays unchanged so the 5-day sequence never breaks!
+      history: [...filteredHistory, entry],
     };
   });
 }
@@ -132,6 +140,7 @@ export function completeWorkoutDayForProfiles(
     if (!targetSet.has(profile.id)) {
       return profile;
     }
+    const filteredHistory = profile.history.filter((h) => h.dateISO !== dateISO);
     const entry: HistoryEntry = {
       id: `done-${dateISO}-${profile.id}-${Date.now()}`,
       dateISO,
@@ -144,8 +153,34 @@ export function completeWorkoutDayForProfiles(
     return {
       ...profile,
       programCursor: nextCursor,
-      history: [...profile.history, entry],
+      history: [...filteredHistory, entry],
     };
+  });
+}
+
+export function setCalendarDayStatus(
+  profiles: UserProfile[],
+  profileId: string,
+  dateISO: string,
+  status: 'completed' | 'rest' | 'clear',
+  dayNumber: number,
+  dayTitle: string,
+): UserProfile[] {
+  return profiles.map((profile) => {
+    if (profile.id !== profileId) return profile;
+    const withoutDate = profile.history.filter((h) => h.dateISO !== dateISO);
+    if (status === 'clear') {
+      return { ...profile, history: withoutDate };
+    }
+    const nextEntry: HistoryEntry = {
+      id: `${status}-${dateISO}-${profile.id}`,
+      dateISO,
+      type: status,
+      dayNumber,
+      dayTitle: status === 'rest' ? 'Rest / Skipped' : dayTitle,
+      durationMinutes: status === 'completed' ? 50 : undefined,
+    };
+    return { ...profile, history: [...withoutDate, nextEntry] };
   });
 }
 
@@ -177,12 +212,18 @@ export function getWeeklyStats(profile: UserProfile, now = new Date()): {
   }
 
   const totalToLose = Math.max(0.1, profile.startWeightKg - profile.targetWeightKg);
-  const weightLostKg = Math.max(0, Number((profile.startWeightKg - profile.currentWeightKg).toFixed(1)));
-  const weightRemainingKg = Math.max(0, Number((profile.currentWeightKg - profile.targetWeightKg).toFixed(1)));
+  const weightLostKg = Math.max(
+    0,
+    Number((profile.startWeightKg - profile.currentWeightKg).toFixed(1)),
+  );
+  const weightRemainingKg = Math.max(
+    0,
+    Number((profile.currentWeightKg - profile.targetWeightKg).toFixed(1)),
+  );
   const weightProgressPct =
-    profile.startWeightKg > profile.targetWeightKg
+    profile.goalMode === 'lose_weight' && profile.startWeightKg > profile.targetWeightKg
       ? Math.min(100, Math.max(6, Math.round((weightLostKg / totalToLose) * 100)))
-      : 70;
+      : Math.min(100, Math.max(10, Math.round((workoutsLast7Days / profile.weeklyTargetDays) * 100)));
 
   return {
     workoutsLast7Days,
@@ -195,7 +236,7 @@ export function getWeeklyStats(profile: UserProfile, now = new Date()): {
 }
 
 export function parseCustomMediaUrl(rawUrl: string): {
-  app: 'youtube' | 'spotify' | null;
+  app: 'youtube' | null;
   embedUrl: string | null;
   label: string;
 } {
@@ -229,16 +270,6 @@ export function parseCustomMediaUrl(rawUrl: string): {
           app: 'youtube',
           embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&modestbranding=1`,
           label: 'Custom YouTube Video',
-        };
-      }
-    }
-    if (host === 'open.spotify.com') {
-      const parts = parsed.pathname.split('/').filter(Boolean);
-      if (parts.length >= 2 && ['playlist', 'album', 'track', 'episode', 'show'].includes(parts[0])) {
-        return {
-          app: 'spotify',
-          embedUrl: `https://open.spotify.com/embed/${parts[0]}/${parts[1]}?utm_source=generator&theme=0`,
-          label: `Custom Spotify ${parts[0]}`,
         };
       }
     }

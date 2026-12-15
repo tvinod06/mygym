@@ -1,15 +1,16 @@
 import { DEFAULT_PROFILES } from '../data/program';
 import type { MediaAppKey, SessionMode, UserProfile } from '../types/gym';
 
-const STORAGE_KEY = 'mygym_tv_state_v1';
+const STORAGE_KEY = 'mygym_tv_state_v2';
 
 export interface PersistedState {
   profiles: UserProfile[];
   activeProfileId: string;
   sessionMode: SessionMode;
   activeMediaApp: MediaAppKey;
-  customEmbeds: Partial<Record<'youtube' | 'spotify', { url: string; label: string }>>;
+  customYouTubeEmbed: { url: string; label: string } | null;
   soundEnabled: boolean;
+  voiceEnabled: boolean;
   oledShiftEnabled: boolean;
 }
 
@@ -24,8 +25,9 @@ export function loadPersistedState(): PersistedState {
           activeProfileId: parsed.activeProfileId ?? parsed.profiles[0].id,
           sessionMode: parsed.sessionMode === 'solo' ? 'solo' : 'together',
           activeMediaApp: parsed.activeMediaApp ?? 'youtube',
-          customEmbeds: parsed.customEmbeds ?? {},
+          customYouTubeEmbed: parsed.customYouTubeEmbed ?? null,
           soundEnabled: parsed.soundEnabled ?? true,
+          voiceEnabled: parsed.voiceEnabled ?? true,
           oledShiftEnabled: parsed.oledShiftEnabled ?? true,
         };
       }
@@ -38,8 +40,9 @@ export function loadPersistedState(): PersistedState {
     activeProfileId: DEFAULT_PROFILES[0].id,
     sessionMode: 'together',
     activeMediaApp: 'youtube',
-    customEmbeds: {},
+    customYouTubeEmbed: null,
     soundEnabled: true,
+    voiceEnabled: true,
     oledShiftEnabled: true,
   };
 }

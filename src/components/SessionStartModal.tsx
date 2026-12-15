@@ -53,7 +53,9 @@ export function SessionStartModal({
             >
               <span>Solo · {profile.name}</span>
               <span className="modal-opt-sub">
-                {profile.currentWeightKg} → {profile.targetWeightKg} kg · {profile.goalTitle}
+                {profile.goalMode === 'lose_weight'
+                  ? `${profile.currentWeightKg} → ${profile.targetWeightKg} kg · ${profile.goalTitle}`
+                  : `${profile.goalTitle} · ${profile.weeklyTargetDays} days/wk`}
               </span>
             </button>
           ))}

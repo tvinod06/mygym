@@ -7,23 +7,22 @@ import {
   getWeeklyStats,
   logRestDayForProfiles,
   parseCustomMediaUrl,
+  setCalendarDayStatus,
   validateProgramNoConflicts,
 } from './workoutEngine';
 
 describe('workoutEngine', () => {
-  it('guarantees zero equipment conflicts across every paired exercise in all 5 days', () => {
+  it('treats bench and attached barbell stand as one station and guarantees zero overlap across all 5 days', () => {
+    expect(getEquipmentOverlap(['bench'], ['barbell'])).toEqual(['bench_barbell']);
+    expect(getEquipmentOverlap(['bench', 'dumbbells'], ['barbell'])).toEqual(['bench_barbell']);
+    expect(getEquipmentOverlap(['barbell', 'bench'], ['dumbbells'])).toEqual([]);
+
     const result = validateProgramNoConflicts(FIVE_DAY_PROGRAM);
     expect(result.valid).toBe(true);
     expect(result.violations).toEqual([]);
-
-    for (const day of FIVE_DAY_PROGRAM) {
-      for (const ex of day.exercises) {
-        expect(getEquipmentOverlap(ex.partnerA.equipment, ex.partnerB.equipment)).toEqual([]);
-      }
-    }
   });
 
-  it('logs a flexible rest/skip day for one user or both without advancing program sequence', () => {
+  it('logs a flexible rest/skip day for one user or both without breaking program sequence', () => {
     const today = new Date('2026-12-14T18:00:00Z');
     const afterWifeRest = logRestDayForProfiles(DEFAULT_PROFILES, 'wife', today);
 
@@ -35,7 +34,6 @@ describe('workoutEngine', () => {
     const wifeSlots = getRollingPlanSlots(FIVE_DAY_PROGRAM, afterWifeRest[1], today);
     expect(wifeSlots[0].day.dayNumber).toBe(1);
     expect(wifeSlots[0].isTodayLoggedRest).toBe(true);
-    // Calendar shifts +1 day to Dec 15 while Day 1 remains next in sequence
     expect(wifeSlots[0].projectedDayNum).toBe(15);
 
     const afterBothRest = logRestDayForProfiles(DEFAULT_PROFILES, 'all', today);
@@ -43,16 +41,27 @@ describe('workoutEngine', () => {
     expect(afterBothRest[1].restOffsetDays).toBe(1);
   });
 
-  it('advances sequence cleanly when completing a workout day', () => {
+  it('supports independent per-person calendar day toggles and completion advancement', () => {
     const today = new Date('2026-12-14T18:00:00Z');
-    const updated = completeWorkoutDayForProfiles(
+    const afterCalendar = setCalendarDayStatus(
       DEFAULT_PROFILES,
+      'wife',
+      '2026-12-10',
+      'completed',
+      1,
+      'Upper Push',
+    );
+    expect(afterCalendar[0].history).toHaveLength(0);
+    expect(afterCalendar[1].history).toHaveLength(1);
+    expect(afterCalendar[1].goalMode).toBe('build_fit');
+
+    const updated = completeWorkoutDayForProfiles(
+      afterCalendar,
       FIVE_DAY_PROGRAM,
       0,
       ['me', 'wife'],
       today,
     );
-
     expect(updated[0].programCursor).toBe(1);
     expect(updated[1].programCursor).toBe(1);
 
@@ -61,13 +70,9 @@ describe('workoutEngine', () => {
     expect(stats.minutesLast7Days).toBe(FIVE_DAY_PROGRAM[0].estimatedMinutes);
   });
 
-  it('parses custom YouTube and Spotify URLs into safe embed URLs', () => {
+  it('parses custom YouTube URLs into safe embed URLs', () => {
     const yt = parseCustomMediaUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     expect(yt.app).toBe('youtube');
     expect(yt.embedUrl).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
-
-    const sp = parseCustomMediaUrl('https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP');
-    expect(sp.app).toBe('spotify');
-    expect(sp.embedUrl).toContain('open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP');
   });
 });
