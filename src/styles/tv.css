@@ -1367,6 +1367,22 @@ input {
   color: var(--ink-lead);
 }
 
+.weight-log-card {
+  background: var(--surface-dark);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.weight-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .media-url-input {
   flex: 1;
   min-width: 0;

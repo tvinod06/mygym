@@ -27,6 +27,7 @@ export interface ExerciseCompletionLogPayload {
   setsTotal: number;
   elapsedSeconds: number;
   caloriesBurned: number;
+  weightUsed?: string;
   feeling?: string;
   completedAt: string;
 }
@@ -107,10 +108,19 @@ export class GymHouseholdDO extends DurableObject<Env> {
           sets_total INTEGER NOT NULL,
           elapsed_seconds INTEGER NOT NULL,
           calories_burned INTEGER NOT NULL,
+          weight_used TEXT,
           feeling TEXT,
           completed_at TEXT NOT NULL
         );
       `);
+
+      const exCols = this.ctx.storage.sql
+        .exec<{ name: string }>('PRAGMA table_info(exercise_logs)')
+        .toArray()
+        .map((c) => c.name);
+      if (!exCols.includes('weight_used')) {
+        this.ctx.storage.sql.exec('ALTER TABLE exercise_logs ADD COLUMN weight_used TEXT');
+      }
 
       // Safe schema upgrades for existing Durable Object SQLite instances
       const cols = this.ctx.storage.sql
@@ -268,6 +278,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
         sets_total: number;
         elapsed_seconds: number;
         calories_burned: number;
+        weight_used: string | null;
         feeling: string | null;
         completed_at: string;
       }>('SELECT * FROM exercise_logs ORDER BY completed_at DESC LIMIT 200')
@@ -284,6 +295,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
       setsTotal: r.sets_total,
       elapsedSeconds: r.elapsed_seconds,
       caloriesBurned: r.calories_burned,
+      weightUsed: r.weight_used ?? undefined,
       feeling: r.feeling ?? undefined,
       completedAt: r.completed_at,
     }));
@@ -441,13 +453,14 @@ export class GymHouseholdDO extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       `INSERT INTO exercise_logs (
         log_key, entry_id, date_iso, profile_id, day_number, exercise_id, exercise_name,
-        sets_completed, sets_total, elapsed_seconds, calories_burned, feeling, completed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        sets_completed, sets_total, elapsed_seconds, calories_burned, weight_used, feeling, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(log_key) DO UPDATE SET
         entry_id = excluded.entry_id,
         sets_completed = MAX(exercise_logs.sets_completed, excluded.sets_completed),
         elapsed_seconds = exercise_logs.elapsed_seconds + excluded.elapsed_seconds,
         calories_burned = excluded.calories_burned,
+        weight_used = COALESCE(excluded.weight_used, exercise_logs.weight_used),
         feeling = COALESCE(excluded.feeling, exercise_logs.feeling),
         completed_at = excluded.completed_at`,
       logKey,
@@ -461,6 +474,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
       log.setsTotal,
       log.elapsedSeconds,
       log.caloriesBurned,
+      log.weightUsed ?? null,
       log.feeling ?? null,
       log.completedAt,
     );

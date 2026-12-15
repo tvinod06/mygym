@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarModal } from './components/CalendarModal';
 import { ExerciseVideoGuide } from './components/ExerciseVideoGuide';
+import { LogWorkoutWeightsModal } from './components/LogWorkoutWeightsModal';
 import { MediaHub } from './components/MediaHub';
 import { MovementCanvas } from './components/MovementCanvas';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
@@ -117,6 +118,8 @@ export function App() {
   const [muscleModalOpen, setMuscleModalOpen] = useState(false);
   const [weightModalOpen, setWeightModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const [logWeightsModalOpen, setLogWeightsModalOpen] = useState(false);
+  const [pendingRestAfterWeightLog, setPendingRestAfterWeightLog] = useState(false);
   const [completedDaySummary, setCompletedDaySummary] = useState<{
     dayIndex: number;
     dayNumber: number;
@@ -540,7 +543,11 @@ export function App() {
   );
 
   const persistCompletedExercise = useCallback(
-    (setsCompleted: number, markFullWorkoutDone: boolean) => {
+    (
+      setsCompleted: number,
+      markFullWorkoutDone: boolean,
+      weightsByProfile?: Record<string, string>,
+    ) => {
       const todayISO = getTodayISO();
       const targetIds = getSessionTargetIds();
       const nowIso = new Date().toISOString();
@@ -562,6 +569,7 @@ export function App() {
           setsTotal: activeExercise.setsCount,
           elapsedSeconds: elapsed,
           caloriesBurned: cals,
+          weightUsed: weightsByProfile?.[pid],
           completedAt: nowIso,
         };
       });
@@ -651,24 +659,24 @@ export function App() {
   const handleDoneSet = useCallback(() => {
     setSessionChosen(true);
     const finishedExercise = currentSet >= activeExercise.setsCount;
-    persistCompletedExercise(currentSet, finishedExercise);
 
+    if (finishedExercise) {
+      // Prompt user to pick/confirm weights used on the final set before marking workout Done
+      setTimerRunning(false);
+      setStageFullscreen(false);
+      setPendingRestAfterWeightLog(true);
+      setLogWeightsModalOpen(true);
+      return;
+    }
+
+    persistCompletedExercise(currentSet, false);
     setTimerPhase('rest');
     setRestLeft(restDuration);
     setTimerRunning(true);
     setStageFullscreen(false);
     playTone('rest', soundEnabled);
-    speakCoach(
-      finishedExercise
-        ? `${activeExercise.name} marked done! Rest for ${restDuration} seconds.`
-        : `Set ${currentSet} saved! Rest for ${restDuration} seconds.`,
-      voiceEnabled,
-    );
-    if (finishedExercise) {
-      setStatusBanner(`${activeExercise.name} marked Done in backend`);
-    }
+    speakCoach(`Set ${currentSet} saved! Rest for ${restDuration} seconds.`, voiceEnabled);
   }, [
-    activeExercise.name,
     activeExercise.setsCount,
     currentSet,
     persistCompletedExercise,
@@ -679,30 +687,53 @@ export function App() {
 
   const handleDoneWorkoutNow = useCallback(() => {
     setSessionChosen(true);
-    persistCompletedExercise(activeExercise.setsCount, true);
     setTimerRunning(false);
     setStageFullscreen(false);
-    playTone('complete', soundEnabled);
-    speakCoach(`${activeExercise.name} marked done!`, voiceEnabled);
-    setStatusBanner(`${activeExercise.name} marked Done in backend`);
+    setPendingRestAfterWeightLog(false);
+    setLogWeightsModalOpen(true);
+  }, []);
 
-    const len = activeDay.exercises.length;
-    if (exerciseIdx + 1 < len) {
-      const nextEx = activeDay.exercises[exerciseIdx + 1];
-      setExerciseIdx(exerciseIdx + 1);
-      setCurrentSet(1);
-      syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
-    }
-  }, [
-    activeDay.exercises,
-    activeExercise.name,
-    activeExercise.setsCount,
-    exerciseIdx,
-    persistCompletedExercise,
-    soundEnabled,
-    syncExerciseTimers,
-    voiceEnabled,
-  ]);
+  const handleSaveExerciseWeights = useCallback(
+    (weightsByProfileId: Record<string, string>) => {
+      persistCompletedExercise(activeExercise.setsCount, true, weightsByProfileId);
+      setLogWeightsModalOpen(false);
+      setStatusBanner(`${activeExercise.name} marked Done (${Object.values(weightsByProfileId).join(' / ')})`);
+
+      if (pendingRestAfterWeightLog) {
+        setTimerPhase('rest');
+        setRestLeft(restDuration);
+        setTimerRunning(true);
+        playTone('rest', soundEnabled);
+        speakCoach(
+          `${activeExercise.name} marked done! Rest for ${restDuration} seconds.`,
+          voiceEnabled,
+        );
+      } else {
+        playTone('complete', soundEnabled);
+        speakCoach(`${activeExercise.name} marked done!`, voiceEnabled);
+        const len = activeDay.exercises.length;
+        if (exerciseIdx + 1 < len) {
+          const nextEx = activeDay.exercises[exerciseIdx + 1];
+          setExerciseIdx(exerciseIdx + 1);
+          setCurrentSet(1);
+          syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
+        }
+      }
+      setPendingRestAfterWeightLog(false);
+    },
+    [
+      activeDay.exercises,
+      activeExercise.name,
+      activeExercise.setsCount,
+      exerciseIdx,
+      pendingRestAfterWeightLog,
+      persistCompletedExercise,
+      restDuration,
+      soundEnabled,
+      syncExerciseTimers,
+      voiceEnabled,
+    ],
+  );
 
   const handlePrimaryAction = useCallback(() => {
     setSessionChosen(true);
@@ -888,6 +919,10 @@ export function App() {
           setFeedbackModalOpen(false);
           return;
         }
+        if (logWeightsModalOpen) {
+          setLogWeightsModalOpen(false);
+          return;
+        }
         if (restModalOpen) {
           setRestModalOpen(false);
           return;
@@ -949,6 +984,7 @@ export function App() {
     calendarModalOpen,
     feedbackModalOpen,
     handlePrimaryAction,
+    logWeightsModalOpen,
     muscleModalOpen,
     profileModalOpen,
     restModalOpen,
@@ -1005,6 +1041,38 @@ export function App() {
   const activeExerciseDoneToday = completedTodayIds.has(activeExercise.id);
   const todayDoneCount = activeDay.exercises.filter((ex) => completedTodayIds.has(ex.id)).length;
 
+  const getLastWeightUsed = (profileId: string): string | undefined =>
+    exerciseLogs.find(
+      (l) => l.profileId === profileId && l.exerciseId === activeExercise.id && l.weightUsed,
+    )?.weightUsed;
+
+  const partnerALastWeight = getLastWeightUsed(partnerAProfile.id);
+  const partnerBLastWeight = getLastWeightUsed(partnerBProfile.id);
+
+  const initialWeightsForModal = useMemo(() => {
+    const extractBase = (s: string) => s.split('(')[0].trim();
+    return {
+      [partnerAProfile.id]:
+        partnerALastWeight ??
+        extractBase(
+          sessionMode === 'together'
+            ? activeExercise.partnerA.suggestedWeight
+            : activeExercise.suggestedWeight,
+        ),
+      [partnerBProfile.id]:
+        partnerBLastWeight ?? extractBase(activeExercise.partnerB.suggestedWeight),
+    };
+  }, [
+    activeExercise.partnerA.suggestedWeight,
+    activeExercise.partnerB.suggestedWeight,
+    activeExercise.suggestedWeight,
+    partnerALastWeight,
+    partnerAProfile.id,
+    partnerBLastWeight,
+    partnerBProfile.id,
+    sessionMode,
+  ]);
+
   const anyModalOpen =
     sessionModalOpen ||
     restModalOpen ||
@@ -1012,7 +1080,8 @@ export function App() {
     calendarModalOpen ||
     muscleModalOpen ||
     weightModalOpen ||
-    feedbackModalOpen;
+    feedbackModalOpen ||
+    logWeightsModalOpen;
 
   return (
     <div
@@ -1253,7 +1322,10 @@ export function App() {
                           {activeExercise.partnerA.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          Suggested: <strong>{activeExercise.partnerA.suggestedWeight}</strong> · ~{partnerACalories} kcal
+                          {partnerALastWeight
+                            ? `Last: ${partnerALastWeight}`
+                            : `Suggested: ${activeExercise.partnerA.suggestedWeight}`}{' '}
+                          · ~{partnerACalories} kcal
                         </span>
                       </div>
                     </div>
@@ -1276,7 +1348,10 @@ export function App() {
                           {activeExercise.partnerB.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          Suggested: <strong>{activeExercise.partnerB.suggestedWeight}</strong> · ~{partnerBCalories} kcal
+                          {partnerBLastWeight
+                            ? `Last: ${partnerBLastWeight}`
+                            : `Suggested: ${activeExercise.partnerB.suggestedWeight}`}{' '}
+                          · ~{partnerBCalories} kcal
                         </span>
                       </div>
                     </div>
@@ -1707,6 +1782,17 @@ export function App() {
         caloriesEstimate={completedDaySummary?.calories ?? activeDayCalories}
         onSaveFeedback={handleSaveWorkoutFeedback}
         onClose={() => setFeedbackModalOpen(false)}
+      />
+
+      <LogWorkoutWeightsModal
+        open={logWeightsModalOpen}
+        exercise={activeExercise}
+        sessionMode={sessionMode}
+        profiles={profiles}
+        activeProfile={activeProfile}
+        initialWeights={initialWeightsForModal}
+        onSaveWeights={handleSaveExerciseWeights}
+        onClose={() => setLogWeightsModalOpen(false)}
       />
     </div>
   );

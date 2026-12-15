@@ -114,6 +114,7 @@ export interface ExerciseCompletionLog {
   setsTotal: number;
   elapsedSeconds: number;
   caloriesBurned: number;
+  weightUsed?: string;
   feeling?: WorkoutFeeling;
   completedAt: string;
 }
