@@ -1,33 +1,54 @@
 import { useState, type FormEvent } from 'react';
 import { MEDIA_PRESETS } from '../data/program';
+import type { MediaConfigState, SavedMediaPlaylist, SpotifyAccountState } from '../lib/cloudSync';
+import {
+  getSpotifyRedirectUri,
+  playSpotifyPlaylistOnDevice,
+  startSpotifyPKCELogin,
+} from '../lib/spotifyAuth';
 import { parseCustomMediaUrl } from '../lib/workoutEngine';
 import type { MediaAppKey } from '../types/gym';
 
 interface MediaHubProps {
   activeApp: MediaAppKey;
   onSelectApp: (app: MediaAppKey) => void;
-  customMusicEmbeds: Partial<Record<'ytmusic' | 'spotify', { url: string; label: string }>>;
-  onSaveCustomMusic: (app: 'ytmusic' | 'spotify', url: string, label: string) => void;
+  mediaConfig: MediaConfigState;
+  onUpdateMediaConfig: (updater: (prev: MediaConfigState) => MediaConfigState) => void;
 }
 
 export function MediaHub({
   activeApp,
   onSelectApp,
-  customMusicEmbeds,
-  onSaveCustomMusic,
+  mediaConfig,
+  onUpdateMediaConfig,
 }: MediaHubProps) {
   const [embedActive, setEmbedActive] = useState(true);
   const [selectedQueueIdx, setSelectedQueueIdx] = useState(0);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState('');
+  const [showSpotifySetup, setShowSpotifySetup] = useState(false);
+  const [clientIdDraft, setClientIdDraft] = useState(mediaConfig.spotify?.clientId ?? '');
+  const [spotifyStatus, setSpotifyStatus] = useState<string | null>(null);
 
   const appPreset = MEDIA_PRESETS[activeApp];
   const isComingSoon = appPreset.comingSoon;
-  const queueItem = appPreset.queue[selectedQueueIdx] ?? appPreset.queue[0];
+  const spotifyAccount: SpotifyAccountState | undefined = mediaConfig.spotify;
+  const spotifyConnected = Boolean(spotifyAccount?.accessToken && spotifyAccount?.displayName);
 
+  const savedForApp = (mediaConfig.savedLibrary ?? []).filter((item) => item.app === activeApp);
+  const spotifyUserPlaylists =
+    activeApp === 'spotify' && spotifyConnected ? spotifyAccount?.playlists ?? [] : [];
+
+  const combinedQueue: Array<SavedMediaPlaylist | { title: string; sub: string; embedUrl: string; thumb: string; uri?: string }> = [
+    ...spotifyUserPlaylists,
+    ...savedForApp,
+    ...appPreset.queue,
+  ];
+
+  const queueItem = combinedQueue[selectedQueueIdx] ?? combinedQueue[0];
   const customOverride =
     activeApp === 'ytmusic' || activeApp === 'spotify'
-      ? customMusicEmbeds[activeApp]
+      ? mediaConfig.customMusicEmbeds?.[activeApp]
       : undefined;
 
   const effectiveEmbedUrl = !isComingSoon
@@ -44,20 +65,73 @@ export function MediaHub({
     setSelectedQueueIdx(0);
     setEmbedActive(!MEDIA_PRESETS[app].comingSoon);
     setUrlError('');
+    setSpotifyStatus(null);
   };
 
   const handleUrlSubmit = (e: FormEvent) => {
     e.preventDefault();
     const parsed = parseCustomMediaUrl(urlInput);
     if (!parsed.app || !parsed.embedUrl) {
-      setUrlError('Paste a valid YouTube Music or Spotify link');
+      setUrlError('Paste a valid YT Music or Spotify playlist/track link');
       return;
     }
-    onSaveCustomMusic(parsed.app, parsed.embedUrl, parsed.label);
-    onSelectApp(parsed.app);
+    const targetApp = parsed.app;
+    const newEntry: SavedMediaPlaylist = {
+      id: `${targetApp}-${Date.now()}`,
+      app: targetApp,
+      title: parsed.label,
+      sub: targetApp === 'spotify' ? 'Spotify · Saved in Cloud' : 'YT Music · Saved in Cloud',
+      embedUrl: parsed.embedUrl,
+      thumb: targetApp === 'spotify' ? '/images/juice-2.jpg' : '/images/juice-4.jpg',
+    };
+    onUpdateMediaConfig((prev) => ({
+      ...prev,
+      customMusicEmbeds: {
+        ...prev.customMusicEmbeds,
+        [targetApp]: { url: parsed.embedUrl!, label: parsed.label },
+      },
+      savedLibrary: [
+        newEntry,
+        ...(prev.savedLibrary ?? []).filter((x) => x.embedUrl !== parsed.embedUrl),
+      ].slice(0, 12),
+    }));
+    onSelectApp(targetApp);
+    setSelectedQueueIdx(0);
     setEmbedActive(true);
     setUrlInput('');
     setUrlError('');
+  };
+
+  const handleConnectSpotify = async (e: FormEvent) => {
+    e.preventDefault();
+    const cid = clientIdDraft.trim();
+    if (!cid) {
+      setSpotifyStatus('Enter your Spotify Client ID first.');
+      return;
+    }
+    onUpdateMediaConfig((prev) => ({
+      ...prev,
+      spotify: { ...(prev.spotify ?? {}), clientId: cid },
+    }));
+    try {
+      await startSpotifyPKCELogin(cid);
+    } catch (err) {
+      setSpotifyStatus(err instanceof Error ? err.message : 'Unable to start Spotify OAuth');
+    }
+  };
+
+  const handleDisconnectSpotify = () => {
+    onUpdateMediaConfig((prev) => ({
+      ...prev,
+      spotify: prev.spotify?.clientId ? { clientId: prev.spotify.clientId } : undefined,
+    }));
+    setSpotifyStatus('Spotify disconnected');
+  };
+
+  const handlePlayOnSpotifyDevice = async (uri?: string) => {
+    if (!spotifyAccount?.accessToken || !uri) return;
+    const res = await playSpotifyPlaylistOnDevice(spotifyAccount.accessToken, uri);
+    setSpotifyStatus(res.message);
   };
 
   return (
@@ -65,7 +139,11 @@ export function MediaHub({
       <div className="panel-header">
         <span className="panel-title">Music &amp; Entertainment</span>
         <span className="panel-meta">
-          {isComingSoon ? `${appPreset.label} · Coming Soon` : `${appPreset.label} Inline`}
+          {isComingSoon
+            ? `${appPreset.label} · Coming Soon`
+            : activeApp === 'spotify' && spotifyConnected
+              ? `Spotify · ${spotifyAccount?.displayName}`
+              : `${appPreset.label} Inline`}
         </span>
       </div>
 
@@ -119,6 +197,32 @@ export function MediaHub({
         </button>
       </div>
 
+      {/* Spotify OAuth Connection Drawer */}
+      {activeApp === 'spotify' && showSpotifySetup && (
+        <form className="spotify-connect-box" onSubmit={handleConnectSpotify}>
+          <span className="partner-sub">
+            Browser security isolates logins from other tabs. Connect via Spotify OAuth using your Spotify App Client ID (Redirect URI: <code>{getSpotifyRedirectUri()}</code>):
+          </span>
+          <div className="media-url-form">
+            <input
+              className="media-url-input"
+              value={clientIdDraft}
+              onChange={(e) => setClientIdDraft(e.target.value)}
+              placeholder="Spotify App Client ID..."
+              aria-label="Spotify Client ID"
+            />
+            <button type="submit" className="mini-pill-btn active-pill">
+              Link
+            </button>
+          </div>
+          {spotifyConnected && (
+            <button type="button" className="mini-pill-btn" onClick={handleDisconnectSpotify}>
+              Disconnect ({spotifyAccount?.displayName})
+            </button>
+          )}
+        </form>
+      )}
+
       <div className="media-player-card">
         <div className="media-thumb-wrap">
           {!isComingSoon && embedActive && effectiveEmbedUrl ? (
@@ -164,16 +268,35 @@ export function MediaHub({
           {!isComingSoon ? (
             <div className="media-actions-row">
               <button className="media-launch-link" onClick={() => setEmbedActive((v) => !v)}>
-                {embedActive ? 'Show Artwork' : 'Play Inline'}
+                {embedActive ? 'Artwork' : 'Play Inline'}
               </button>
-              <a
-                className="media-launch-link"
-                href={appPreset.launchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Connect / Sign in ({appPreset.label})
-              </a>
+              {activeApp === 'spotify' ? (
+                <>
+                  <button
+                    className="media-launch-link"
+                    onClick={() => setShowSpotifySetup((s) => !s)}
+                  >
+                    {spotifyConnected ? `Linked: ${spotifyAccount?.displayName}` : 'Link Spotify Account'}
+                  </button>
+                  {spotifyConnected && queueItem && 'uri' in queueItem && queueItem.uri && (
+                    <button
+                      className="media-launch-link"
+                      onClick={() => void handlePlayOnSpotifyDevice(queueItem.uri)}
+                    >
+                      Play on Device
+                    </button>
+                  )}
+                </>
+              ) : (
+                <a
+                  className="media-launch-link"
+                  href={appPreset.launchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Browse YT Music
+                </a>
+              )}
             </div>
           ) : (
             <div className="media-actions-row">
@@ -184,6 +307,9 @@ export function MediaHub({
                 Switch to Spotify
               </button>
             </div>
+          )}
+          {spotifyStatus && (
+            <span style={{ fontSize: 11, color: 'var(--accent-gold)' }}>{spotifyStatus}</span>
           )}
         </div>
       </div>
@@ -199,22 +325,29 @@ export function MediaHub({
                 setUrlInput(e.target.value);
                 if (urlError) setUrlError('');
               }}
-              placeholder="Paste YT Music or Spotify playlist link..."
+              placeholder="Paste YT Music or Spotify link (saved to cloud)..."
               aria-label="Custom YT Music or Spotify URL"
             />
             <button type="submit" className="mini-pill-btn">
-              Play
+              Save
             </button>
           </form>
           {urlError && <span style={{ fontSize: 11, color: 'var(--accent-rose)' }}>{urlError}</span>}
 
           <div className="media-queue">
-            {appPreset.queue.map((item, idx) => (
+            {combinedQueue.slice(0, 3).map((item, idx) => (
               <button
-                key={item.title}
+                key={`${item.title}-${idx}`}
                 className="queue-item"
                 onClick={() => {
                   setSelectedQueueIdx(idx);
+                  onUpdateMediaConfig((prev) => ({
+                    ...prev,
+                    customMusicEmbeds: {
+                      ...prev.customMusicEmbeds,
+                      [activeApp]: { url: item.embedUrl, label: item.title },
+                    },
+                  }));
                   setEmbedActive(true);
                 }}
               >

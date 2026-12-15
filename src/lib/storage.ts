@@ -1,53 +1,92 @@
-import { DEFAULT_PROFILES } from '../data/program';
-import type { MediaAppKey, SessionMode, UserProfile } from '../types/gym';
+import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
+import type { ActiveTrainingCheckpoint, HouseholdCloudState } from './cloudSync';
 
-const STORAGE_KEY = 'mygym_tv_state_v3';
+const STORAGE_KEY = 'mygym_tv_state_v4';
+const HOUSEHOLD_ID_KEY = 'mygym_tv_household_id';
 
-export interface PersistedState {
-  profiles: UserProfile[];
-  activeProfileId: string;
-  sessionMode: SessionMode;
-  activeMediaApp: MediaAppKey;
-  customMusicEmbeds: Partial<Record<'ytmusic' | 'spotify', { url: string; label: string }>>;
-  soundEnabled: boolean;
-  voiceEnabled: boolean;
-  oledShiftEnabled: boolean;
+export function getHouseholdId(): string {
+  try {
+    return window.localStorage.getItem(HOUSEHOLD_ID_KEY) || 'default-home';
+  } catch {
+    return 'default-home';
+  }
 }
 
-export function loadPersistedState(): PersistedState {
+export function setHouseholdId(id: string): void {
+  try {
+    window.localStorage.setItem(HOUSEHOLD_ID_KEY, id.trim() || 'default-home');
+  } catch {
+    // ignore
+  }
+}
+
+export function createDefaultCheckpoint(): ActiveTrainingCheckpoint {
+  const firstEx = FIVE_DAY_PROGRAM[0].exercises[0];
+  return {
+    sessionChosen: false,
+    selectedProgramIndex: 0,
+    exerciseIdx: 0,
+    currentSet: 1,
+    guideMode: 'photo',
+    timerPhase: 'demo',
+    demoLeft: firstEx.demoSeconds,
+    workLeft: firstEx.workSeconds,
+    restLeft: firstEx.restSeconds,
+    workDuration: firstEx.workSeconds,
+    restDuration: firstEx.restSeconds,
+    timerRunning: false,
+    stageFullscreen: false,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function createDefaultState(): HouseholdCloudState {
+  return {
+    profiles: DEFAULT_PROFILES,
+    activeProfileId: DEFAULT_PROFILES[0].id,
+    sessionMode: 'together',
+    activeMediaApp: 'ytmusic',
+    soundEnabled: true,
+    voiceEnabled: true,
+    oledShiftEnabled: true,
+    activeTraining: createDefaultCheckpoint(),
+    mediaConfig: {
+      customMusicEmbeds: {},
+      savedLibrary: [],
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadPersistedState(): HouseholdCloudState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const parsed = JSON.parse(raw) as Partial<HouseholdCloudState>;
       if (Array.isArray(parsed.profiles) && parsed.profiles.length >= 2) {
         return {
-          profiles: parsed.profiles,
-          activeProfileId: parsed.activeProfileId ?? parsed.profiles[0].id,
-          sessionMode: parsed.sessionMode === 'solo' ? 'solo' : 'together',
-          activeMediaApp: parsed.activeMediaApp ?? 'ytmusic',
-          customMusicEmbeds: parsed.customMusicEmbeds ?? {},
-          soundEnabled: parsed.soundEnabled ?? true,
-          voiceEnabled: parsed.voiceEnabled ?? true,
-          oledShiftEnabled: parsed.oledShiftEnabled ?? true,
+          ...createDefaultState(),
+          ...parsed,
+          activeTraining: {
+            ...createDefaultCheckpoint(),
+            ...(parsed.activeTraining ?? {}),
+            timerRunning: false, // resume safely paused on page load
+          },
+          mediaConfig: {
+            customMusicEmbeds: parsed.mediaConfig?.customMusicEmbeds ?? {},
+            savedLibrary: parsed.mediaConfig?.savedLibrary ?? [],
+            spotify: parsed.mediaConfig?.spotify,
+          },
         };
       }
     }
   } catch {
     // ignore corrupted local storage
   }
-  return {
-    profiles: DEFAULT_PROFILES,
-    activeProfileId: DEFAULT_PROFILES[0].id,
-    sessionMode: 'together',
-    activeMediaApp: 'ytmusic',
-    customMusicEmbeds: {},
-    soundEnabled: true,
-    voiceEnabled: true,
-    oledShiftEnabled: true,
-  };
+  return createDefaultState();
 }
 
-export function savePersistedState(state: PersistedState): void {
+export function savePersistedState(state: HouseholdCloudState): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {

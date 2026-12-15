@@ -9,6 +9,22 @@
   "assets": {
     "not_found_handling": "single-page-application"
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GYM_HOUSEHOLD_DO",
+        "class_name": "GymHouseholdDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "GymHouseholdDO"
+      ]
+    }
+  ],
   "observability": {
     "enabled": true,
     "logs": {

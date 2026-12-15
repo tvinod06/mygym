@@ -8,9 +8,23 @@ import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
 import { SessionStartModal } from './components/SessionStartModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
+import {
+  fetchCloudHouseholdState,
+  pushCloudHouseholdState,
+  pushTrainingCheckpoint,
+  type ActiveTrainingCheckpoint,
+  type HouseholdCloudState,
+  type MediaConfigState,
+} from './lib/cloudSync';
 import { findNextSpatialFocusable, type Direction } from './lib/remoteNav';
 import { playTone, speakCoach, stopCoachSpeech } from './lib/sound';
-import { loadPersistedState, savePersistedState } from './lib/storage';
+import { completeSpotifyCallbackIfPresent } from './lib/spotifyAuth';
+import {
+  getHouseholdId,
+  loadPersistedState,
+  savePersistedState,
+  setHouseholdId as saveHouseholdId,
+} from './lib/storage';
 import {
   completeWorkoutDayForProfiles,
   getEquipmentOverlap,
@@ -37,7 +51,9 @@ function formatEquipmentGroup(equipment: Array<keyof typeof EQUIPMENT_LABELS>): 
   const hasBench = equipment.includes('bench');
   const hasBarbell = equipment.includes('barbell');
   if (hasBench && hasBarbell) {
-    const rest = equipment.filter((e) => e !== 'bench' && e !== 'barbell').map((e) => EQUIPMENT_LABELS[e]);
+    const rest = equipment
+      .filter((e) => e !== 'bench' && e !== 'barbell')
+      .map((e) => EQUIPMENT_LABELS[e]);
     return ['Barbell + Bench Stand', ...rest].join(' · ');
   }
   return equipment.map((eq) => EQUIPMENT_LABELS[eq] ?? eq).join(' · ');
@@ -45,12 +61,13 @@ function formatEquipmentGroup(equipment: Array<keyof typeof EQUIPMENT_LABELS>): 
 
 export function App() {
   const initial = useMemo(() => loadPersistedState(), []);
+  const [householdId, setHouseholdId] = useState<string>(() => getHouseholdId());
 
   const [profiles, setProfiles] = useState<UserProfile[]>(initial.profiles);
   const [activeProfileId, setActiveProfileId] = useState<string>(initial.activeProfileId);
   const [sessionMode, setSessionMode] = useState<SessionMode>(initial.sessionMode);
   const [activeMediaApp, setActiveMediaApp] = useState<MediaAppKey>(initial.activeMediaApp);
-  const [customMusicEmbeds, setCustomMusicEmbeds] = useState(initial.customMusicEmbeds);
+  const [mediaConfig, setMediaConfig] = useState<MediaConfigState>(initial.mediaConfig);
   const [soundEnabled, setSoundEnabled] = useState(initial.soundEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState(initial.voiceEnabled);
   const [oledShiftEnabled, setOledShiftEnabled] = useState(initial.oledShiftEnabled);
@@ -59,59 +76,276 @@ export function App() {
   const partnerAProfile = profiles[0];
   const partnerBProfile = profiles[1] ?? profiles[0];
 
-  const [selectedProgramIndex, setSelectedProgramIndex] = useState<number>(
-    activeProfile.programCursor,
+  // Active Training Session State (persisted in real-time to Cloudflare DO + localStorage)
+  const [sessionChosen, setSessionChosen] = useState<boolean>(
+    initial.activeTraining.sessionChosen,
   );
-  const [exerciseIdx, setExerciseIdx] = useState(0);
-  const [currentSet, setCurrentSet] = useState(1);
-  const [guideMode, setGuideMode] = useState<GuideMode>('photo');
-  const [stageFullscreen, setStageFullscreen] = useState(false);
+  const [selectedProgramIndex, setSelectedProgramIndex] = useState<number>(
+    initial.activeTraining.selectedProgramIndex,
+  );
+  const [exerciseIdx, setExerciseIdx] = useState<number>(initial.activeTraining.exerciseIdx);
+  const [currentSet, setCurrentSet] = useState<number>(initial.activeTraining.currentSet);
+  const [guideMode, setGuideMode] = useState<GuideMode>(initial.activeTraining.guideMode);
+  const [stageFullscreen, setStageFullscreen] = useState<boolean>(
+    initial.activeTraining.stageFullscreen,
+  );
 
-  // Modals
-  const [sessionModalOpen, setSessionModalOpen] = useState(true);
+  // Modals (do NOT re-open SessionStartModal when resuming a chosen session after refresh!)
+  const [sessionModalOpen, setSessionModalOpen] = useState(!initial.activeTraining.sessionChosen);
   const [restModalOpen, setRestModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [muscleModalOpen, setMuscleModalOpen] = useState(false);
 
-  // Timers (Demo Preview -> Active Work -> Relax/Rest)
   const activeDay = FIVE_DAY_PROGRAM[selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
   const activeExercise =
     activeDay.exercises[exerciseIdx % activeDay.exercises.length] ?? activeDay.exercises[0];
 
-  const [demoLeft, setDemoLeft] = useState(activeExercise.demoSeconds);
-  const [workDuration, setWorkDuration] = useState(activeExercise.workSeconds);
-  const [restDuration, setRestDuration] = useState(activeExercise.restSeconds);
-  const [workLeft, setWorkLeft] = useState(activeExercise.workSeconds);
-  const [restLeft, setRestLeft] = useState(activeExercise.restSeconds);
-  const [timerPhase, setTimerPhase] = useState<TimerPhase>('demo');
+  const [demoLeft, setDemoLeft] = useState(initial.activeTraining.demoLeft);
+  const [workDuration, setWorkDuration] = useState(initial.activeTraining.workDuration);
+  const [restDuration, setRestDuration] = useState(initial.activeTraining.restDuration);
+  const [workLeft, setWorkLeft] = useState(initial.activeTraining.workLeft);
+  const [restLeft, setRestLeft] = useState(initial.activeTraining.restLeft);
+  const [timerPhase, setTimerPhase] = useState<TimerPhase>(initial.activeTraining.timerPhase);
   const [timerRunning, setTimerRunning] = useState(false);
 
   const [clockText, setClockText] = useState(() => formatClock(new Date()));
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(
+    initial.activeTraining.sessionChosen
+      ? `Resumed Day ${activeDay.dayNumber} · Workout ${exerciseIdx + 1} · Set ${initial.activeTraining.currentSet}`
+      : null,
+  );
+  const [cloudStatus, setCloudStatus] = useState<'synced' | 'syncing' | 'offline'>('syncing');
+  const cloudHydratedRef = useRef(false);
+  const suppressCloudPushRef = useRef(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    savePersistedState({
+  const buildCheckpoint = useCallback(
+    (): ActiveTrainingCheckpoint => ({
+      sessionChosen,
+      selectedProgramIndex,
+      exerciseIdx,
+      currentSet,
+      guideMode,
+      timerPhase,
+      demoLeft,
+      workLeft,
+      restLeft,
+      workDuration,
+      restDuration,
+      timerRunning,
+      stageFullscreen,
+      updatedAt: new Date().toISOString(),
+    }),
+    [
+      currentSet,
+      demoLeft,
+      exerciseIdx,
+      guideMode,
+      restDuration,
+      restLeft,
+      selectedProgramIndex,
+      sessionChosen,
+      stageFullscreen,
+      timerPhase,
+      timerRunning,
+      workDuration,
+      workLeft,
+    ],
+  );
+
+  const buildFullState = useCallback(
+    (): HouseholdCloudState => ({
       profiles,
       activeProfileId,
       sessionMode,
       activeMediaApp,
-      customMusicEmbeds,
       soundEnabled,
       voiceEnabled,
       oledShiftEnabled,
-    });
+      activeTraining: buildCheckpoint(),
+      mediaConfig,
+      updatedAt: new Date().toISOString(),
+    }),
+    [
+      activeMediaApp,
+      activeProfileId,
+      buildCheckpoint,
+      mediaConfig,
+      oledShiftEnabled,
+      profiles,
+      sessionMode,
+      soundEnabled,
+      voiceEnabled,
+    ],
+  );
+
+  const applyRemoteState = useCallback((cloud: HouseholdCloudState) => {
+    suppressCloudPushRef.current = true;
+    setProfiles(cloud.profiles);
+    setActiveProfileId(cloud.activeProfileId);
+    setSessionMode(cloud.sessionMode);
+    setActiveMediaApp(cloud.activeMediaApp);
+    setSoundEnabled(cloud.soundEnabled);
+    setVoiceEnabled(cloud.voiceEnabled);
+    setOledShiftEnabled(cloud.oledShiftEnabled);
+    setMediaConfig(cloud.mediaConfig ?? { customMusicEmbeds: {}, savedLibrary: [] });
+
+    const cp = cloud.activeTraining;
+    if (cp) {
+      setSessionChosen(cp.sessionChosen);
+      setSessionModalOpen(!cp.sessionChosen);
+      setSelectedProgramIndex(cp.selectedProgramIndex);
+      setExerciseIdx(cp.exerciseIdx);
+      setCurrentSet(cp.currentSet);
+      setGuideMode(cp.guideMode);
+      setTimerPhase(cp.timerPhase);
+      setDemoLeft(cp.demoLeft);
+      setWorkLeft(cp.workLeft);
+      setRestLeft(cp.restLeft);
+      setWorkDuration(cp.workDuration);
+      setRestDuration(cp.restDuration);
+      setStageFullscreen(cp.stageFullscreen);
+    }
+    savePersistedState(cloud);
+    window.setTimeout(() => {
+      suppressCloudPushRef.current = false;
+    }, 50);
+  }, []);
+
+  // 1. Initial Cloudflare Durable Object hydration + Spotify PKCE callback completion + WebSocket sync
+  useEffect(() => {
+    let active = true;
+    let ws: WebSocket | null = null;
+
+    const initCloud = async () => {
+      const cloud = await fetchCloudHouseholdState(householdId);
+      if (!active) return;
+
+      if (cloud) {
+        applyRemoteState(cloud);
+        setCloudStatus('synced');
+      } else {
+        // Seed DO on first visit with current local state
+        const ok = await pushCloudHouseholdState(householdId, buildFullState());
+        if (active) setCloudStatus(ok ? 'synced' : 'offline');
+      }
+      cloudHydratedRef.current = true;
+
+      // Check Spotify OAuth PKCE callback if returning from accounts.spotify.com
+      try {
+        const spAccount = await completeSpotifyCallbackIfPresent();
+        if (spAccount && active) {
+          setMediaConfig((prev) => ({
+            ...prev,
+            spotify: spAccount,
+          }));
+          setActiveMediaApp('spotify');
+          setStatusBanner(`Spotify connected: ${spAccount.displayName}`);
+        }
+      } catch (err) {
+        if (active) {
+          setStatusBanner(err instanceof Error ? err.message : 'Spotify login failed');
+        }
+      }
+
+      // Connect real-time WebSocket to Cloudflare Durable Object
+      try {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(
+          `${proto}//${window.location.host}/api/ws?household=${encodeURIComponent(householdId)}`,
+        );
+        ws.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(String(evt.data)) as {
+              type?: string;
+              data?: HouseholdCloudState;
+            };
+            if (msg.type === 'state' && msg.data && active) {
+              // Only sync if newer than our local write
+              setCloudStatus('synced');
+            }
+          } catch {
+            // ignore
+          }
+        };
+      } catch {
+        // fallback gracefully to HTTP sync
+      }
+    };
+
+    void initCloud();
+    return () => {
+      active = false;
+      ws?.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [householdId]);
+
+  // 2. Always persist immediately to localStorage AND sync structural/calendar/profile updates to Cloudflare DO
+  useEffect(() => {
+    const full = buildFullState();
+    savePersistedState(full);
+    if (!cloudHydratedRef.current || suppressCloudPushRef.current) return;
+
+    setCloudStatus('syncing');
+    const timer = window.setTimeout(() => {
+      void pushCloudHouseholdState(householdId, full).then((ok) => {
+        setCloudStatus(ok ? 'synced' : 'offline');
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+    // Intentionally excludes per-second timer ticks (handled by lightweight checkpoint below)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     profiles,
     activeProfileId,
     sessionMode,
     activeMediaApp,
-    customMusicEmbeds,
+    mediaConfig,
     soundEnabled,
     voiceEnabled,
     oledShiftEnabled,
+    sessionChosen,
+    selectedProgramIndex,
+    exerciseIdx,
+    currentSet,
+    guideMode,
+    timerPhase,
+    stageFullscreen,
+    householdId,
   ]);
+
+  // 3. Flush active timer checkpoint in real time every 2s while running + on pagehide/beforeunload
+  useEffect(() => {
+    const cp = buildCheckpoint();
+    savePersistedState(buildFullState());
+
+    const handleUnload = () => {
+      pushTrainingCheckpoint(householdId, cp, true);
+    };
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+
+    let intervalId: number | undefined;
+    if (timerRunning) {
+      intervalId = window.setInterval(() => {
+        pushTrainingCheckpoint(householdId, buildCheckpoint(), false);
+      }, 2000);
+    }
+
+    return () => {
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, [buildCheckpoint, buildFullState, householdId, timerRunning]);
+
+  useEffect(() => {
+    if (!statusBanner) return;
+    const t = window.setTimeout(() => setStatusBanner(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [statusBanner]);
 
   useEffect(() => {
     const id = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
@@ -132,7 +366,15 @@ export function App() {
         );
       }
     },
-    [activeExercise, partnerAProfile.id, partnerAProfile.name, partnerBProfile.id, partnerBProfile.name, sessionMode, voiceEnabled],
+    [
+      activeExercise,
+      partnerAProfile.id,
+      partnerAProfile.name,
+      partnerBProfile.id,
+      partnerBProfile.name,
+      sessionMode,
+      voiceEnabled,
+    ],
   );
 
   const syncExerciseTimers = useCallback(
@@ -158,7 +400,6 @@ export function App() {
             playTone('tick', soundEnabled);
           }
           if (prev > 1) return prev - 1;
-          // Transition automatically from Demo -> Active Work (keep Fullscreen active)
           playTone('work', soundEnabled);
           speakCoach(`Begin active work! ${workDuration} seconds.`, voiceEnabled);
           setTimerPhase('work');
@@ -170,7 +411,6 @@ export function App() {
             playTone('tick', soundEnabled);
           }
           if (prev > 1) return prev - 1;
-          // Transition automatically from Work -> Rest (auto-exit fullscreen so YouTube & plan appear!)
           playTone('rest', soundEnabled);
           speakCoach(`Rest time! Relax for ${restDuration} seconds.`, voiceEnabled);
           setTimerPhase('rest');
@@ -183,7 +423,6 @@ export function App() {
             playTone('tick', soundEnabled);
           }
           if (prev > 1) return prev - 1;
-          // Transition Rest -> Next Set Work (auto-enter fullscreen again for active work)
           playTone('work', soundEnabled);
           speakCoach('Next set! Start active work.', voiceEnabled);
           setCurrentSet((s) => (s < activeExercise.setsCount ? s + 1 : 1));
@@ -216,7 +455,6 @@ export function App() {
     syncExerciseTimers(firstEx.demoSeconds, firstEx.workSeconds, firstEx.restSeconds);
   };
 
-  // Manual Prev / Next workout controls (works anytime, even mid-workout or in fullscreen!)
   const stepExercise = (delta: number) => {
     const len = activeDay.exercises.length;
     const nextIdx = (exerciseIdx + delta + len) % len;
@@ -225,7 +463,6 @@ export function App() {
     setCurrentSet(1);
 
     if (timerRunning) {
-      // Keep running smoothly into the new exercise's Demo phase
       setTimerPhase('demo');
       setDemoLeft(nextEx.demoSeconds);
       setWorkDuration(nextEx.workSeconds);
@@ -242,10 +479,10 @@ export function App() {
   };
 
   const handleToggleTimer = useCallback(() => {
+    setSessionChosen(true);
     setTimerRunning((running) => {
       const next = !running;
       if (next) {
-        // Automatically switch from Photo to Human Video + Animation & enter TV Fullscreen on Start
         if (guideMode === 'photo') {
           setGuideMode('video');
         }
@@ -264,10 +501,20 @@ export function App() {
         }
       } else {
         stopCoachSpeech();
+        pushTrainingCheckpoint(householdId, buildCheckpoint(), false);
       }
       return next;
     });
-  }, [activeExercise, announceExerciseDemo, guideMode, soundEnabled, timerPhase, voiceEnabled]);
+  }, [
+    activeExercise,
+    announceExerciseDemo,
+    buildCheckpoint,
+    guideMode,
+    householdId,
+    soundEnabled,
+    timerPhase,
+    voiceEnabled,
+  ]);
 
   const handleSkipDemoToWork = () => {
     setDemoLeft(0);
@@ -303,6 +550,7 @@ export function App() {
 
   const handleSessionStartChoice = (mode: SessionMode, profileId?: string) => {
     setSessionMode(mode);
+    setSessionChosen(true);
     if (profileId) {
       setActiveProfileId(profileId);
       const chosen = profiles.find((p) => p.id === profileId);
@@ -318,10 +566,9 @@ export function App() {
     setRestModalOpen(false);
     const label =
       target === 'all'
-        ? 'Household rest day logged — sequence preserved'
-        : `${profiles.find((p) => p.id === target)?.name ?? 'User'} rest day logged — sequence preserved`;
+        ? 'Household rest day saved to Cloudflare'
+        : `${profiles.find((p) => p.id === target)?.name ?? 'User'} rest day saved`;
     setStatusBanner(label);
-    window.setTimeout(() => setStatusBanner(null), 4000);
   };
 
   const handleCompleteDay = () => {
@@ -338,12 +585,14 @@ export function App() {
     );
     setProfiles(updated);
     playTone('complete', soundEnabled);
-    speakCoach(`Day ${activeDay.dayNumber} completed. Great session!`, voiceEnabled);
+    speakCoach(`Day ${activeDay.dayNumber} completed and saved. Great session!`, voiceEnabled);
 
-    const nextIdx = (selectedProgramIndex + 1) % FIVE_DAY_PROGRAM.length;
+    const coreCount = FIVE_DAY_PROGRAM.filter((d) => !d.isOptional).length;
+    const nextIdx = activeDay.isOptional
+      ? activeProfile.programCursor
+      : (selectedProgramIndex + 1) % coreCount;
     selectDay(nextIdx);
-    setStatusBanner(`Day ${activeDay.dayNumber} (${activeDay.shortTitle}) completed`);
-    window.setTimeout(() => setStatusBanner(null), 4000);
+    setStatusBanner(`Day ${activeDay.dayNumber} (${activeDay.shortTitle}) saved to Calendar`);
   };
 
   const rollingSlots = useMemo(
@@ -512,6 +761,13 @@ export function App() {
         </div>
 
         <div className="topbar-right">
+          <span className={`cloud-sync-pill ${cloudStatus === 'syncing' ? 'syncing' : ''}`}>
+            {cloudStatus === 'synced'
+              ? 'Cloud Synced'
+              : cloudStatus === 'syncing'
+                ? 'Saving...'
+                : 'Local Cache'}
+          </span>
           <button className="mini-pill-btn" onClick={() => setProfileModalOpen(true)}>
             Edit Profiles
           </button>
@@ -542,7 +798,7 @@ export function App() {
 
       {/* Main Split-Screen Workspace */}
       <main className="workspace">
-        {/* Left Column: Active Exercise Stage + 5-Day Rolling Plan */}
+        {/* Left Column: Active Exercise Stage + Rolling Plan */}
         <section className="primary-col">
           <div className={`stage-card ${stageFullscreen ? 'is-fullscreen' : ''}`}>
             <div className="stage-bg-layer">
@@ -616,7 +872,7 @@ export function App() {
               </div>
             </div>
 
-            {/* Stage Middle Media Area (Never overlaps Top or Bottom HUD) */}
+            {/* Stage Middle Media Area */}
             <div className="stage-center-media">
               <MovementCanvas
                 pattern={activeExercise.pattern}
@@ -642,7 +898,6 @@ export function App() {
 
             {/* Stage Bottom HUD */}
             <div className="stage-bottom">
-              {/* Clear Separated Partner Cards */}
               {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id && (
                 <div className="partner-split-grid">
                   <div className="partner-card partner-a">
@@ -1024,14 +1279,12 @@ export function App() {
             )}
           </div>
 
-          {/* Split-Screen Media & Entertainment Hub */}
+          {/* Split-Screen Music & Entertainment Hub */}
           <MediaHub
             activeApp={activeMediaApp}
             onSelectApp={setActiveMediaApp}
-            customMusicEmbeds={customMusicEmbeds}
-            onSaveCustomMusic={(app, url, label) =>
-              setCustomMusicEmbeds((prev) => ({ ...prev, [app]: { url, label } }))
-            }
+            mediaConfig={mediaConfig}
+            onUpdateMediaConfig={(updater) => setMediaConfig((prev) => updater(prev))}
           />
         </aside>
       </main>
@@ -1041,7 +1294,10 @@ export function App() {
         open={sessionModalOpen}
         profiles={profiles}
         onChoose={handleSessionStartChoice}
-        onClose={() => setSessionModalOpen(false)}
+        onClose={() => {
+          setSessionChosen(true);
+          setSessionModalOpen(false);
+        }}
       />
 
       <RestSkipModal
@@ -1055,6 +1311,11 @@ export function App() {
         open={profileModalOpen}
         profiles={profiles}
         activeProfileId={activeProfile.id}
+        householdId={householdId}
+        onChangeHouseholdId={(nextId) => {
+          saveHouseholdId(nextId);
+          setHouseholdId(nextId);
+        }}
         onSaveProfile={(updated) =>
           setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
         }
@@ -1074,10 +1335,7 @@ export function App() {
         onClose={() => setCalendarModalOpen(false)}
       />
 
-      <MuscleCoverageModal
-        open={muscleModalOpen}
-        onClose={() => setMuscleModalOpen(false)}
-      />
+      <MuscleCoverageModal open={muscleModalOpen} onClose={() => setMuscleModalOpen(false)} />
     </div>
   );
 }

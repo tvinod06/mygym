@@ -5,6 +5,8 @@ interface ProfileSettingsModalProps {
   open: boolean;
   profiles: UserProfile[];
   activeProfileId: string;
+  householdId: string;
+  onChangeHouseholdId: (newId: string) => void;
   onSaveProfile: (updated: UserProfile) => void;
   onAddProfile: (newProfile: UserProfile) => void;
   onClose: () => void;
@@ -14,6 +16,8 @@ export function ProfileSettingsModal({
   open,
   profiles,
   activeProfileId,
+  householdId,
+  onChangeHouseholdId,
   onSaveProfile,
   onAddProfile,
   onClose,
@@ -30,6 +34,7 @@ export function ProfileSettingsModal({
   const [weeklyTargetMinutes, setWeeklyTargetMinutes] = useState(
     String(current.weeklyTargetMinutes),
   );
+  const [householdDraft, setHouseholdDraft] = useState(householdId);
 
   const syncFields = (profile: UserProfile) => {
     setSelectedId(profile.id);
@@ -44,11 +49,12 @@ export function ProfileSettingsModal({
 
   useEffect(() => {
     if (open) {
+      setHouseholdDraft(householdId);
       const target = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
       if (target) syncFields(target);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activeProfileId]);
+  }, [open, activeProfileId, householdId]);
 
   if (!open) return null;
 
@@ -66,6 +72,9 @@ export function ProfileSettingsModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (householdDraft.trim() && householdDraft.trim() !== householdId) {
+      onChangeHouseholdId(householdDraft.trim());
+    }
     const curW = Number(currentWeightKg) || current.currentWeightKg;
     const tgtW = goalMode === 'build_fit' ? curW : Number(targetWeightKg) || current.targetWeightKg;
     onSaveProfile({
@@ -212,16 +221,27 @@ export function ProfileSettingsModal({
             )}
           </div>
 
-          <div className="modal-field">
-            <label htmlFor="profWeeklyDays">Target Workout Days / Week</label>
-            <input
-              id="profWeeklyDays"
-              type="number"
-              min="1"
-              max="7"
-              value={weeklyTargetDays}
-              onChange={(e) => setWeeklyTargetDays(e.target.value)}
-            />
+          <div className="modal-field-grid">
+            <div className="modal-field">
+              <label htmlFor="profWeeklyDays">Target Workout Days / Week</label>
+              <input
+                id="profWeeklyDays"
+                type="number"
+                min="1"
+                max="7"
+                value={weeklyTargetDays}
+                onChange={(e) => setWeeklyTargetDays(e.target.value)}
+              />
+            </div>
+            <div className="modal-field">
+              <label htmlFor="householdSyncInput">Cloudflare Sync Room ID</label>
+              <input
+                id="householdSyncInput"
+                value={householdDraft}
+                onChange={(e) => setHouseholdDraft(e.target.value)}
+                placeholder="default-home"
+              />
+            </div>
           </div>
 
           <div className="modal-actions-end">
