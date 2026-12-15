@@ -146,7 +146,7 @@ export interface UserProfile {
 }
 
 export type SessionMode = 'together' | 'solo';
-export type GuideMode = 'photo' | 'demo' | 'video';
+export type GuideMode = 'photo' | 'video';
 export type TimerPhase = 'demo' | 'work' | 'rest';
 export type MediaAppKey = 'spotify';
 

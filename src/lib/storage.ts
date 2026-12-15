@@ -71,6 +71,10 @@ export function loadPersistedState(): HouseholdCloudState {
           activeTraining: {
             ...createDefaultCheckpoint(),
             ...(parsed.activeTraining ?? {}),
+            guideMode:
+              (parsed.activeTraining?.guideMode as string | undefined) === 'demo'
+                ? 'video'
+                : parsed.activeTraining?.guideMode ?? 'photo',
             timerRunning: false, // resume safely paused on page load
           },
           mediaConfig: {

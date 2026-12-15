@@ -365,7 +365,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '30 lb Goblet (2×10 + 2×5)',
           met: 6,
           pattern: 'squat',
-          youtubeVideoId: 'ultWZbUMPL8',
+          youtubeVideoId: 't5tUS0IW4KY',
         },
       },
       {
@@ -503,7 +503,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20 lb 1 DB (2×10)',
           met: 4.2,
           pattern: 'lunge',
-          youtubeVideoId: '2oQqlEVOq-4',
+          youtubeVideoId: 'z6VEZGDuaQM',
         },
       },
       {
@@ -1134,7 +1134,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20 lb 1 DB (2×10)',
           met: 5.8,
           pattern: 'squat',
-          youtubeVideoId: 'ultWZbUMPL8',
+          youtubeVideoId: 't5tUS0IW4KY',
         },
       },
     ],

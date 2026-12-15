@@ -3,8 +3,7 @@ import { CalendarModal } from './components/CalendarModal';
 import { ExerciseVideoGuide } from './components/ExerciseVideoGuide';
 import { LogWorkoutWeightsModal } from './components/LogWorkoutWeightsModal';
 import { MediaHub } from './components/MediaHub';
-import { MovementCanvas } from './components/MovementCanvas';
-import { DISPLAY_MUSCLE_LABELS, MuscleHighlightMap } from './components/MuscleHighlightMap';
+import { DISPLAY_MUSCLE_LABELS } from './components/MuscleHighlightMap';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
@@ -107,7 +106,12 @@ export function App() {
   );
   const [exerciseIdx, setExerciseIdx] = useState<number>(initial.activeTraining.exerciseIdx);
   const [currentSet, setCurrentSet] = useState<number>(initial.activeTraining.currentSet);
-  const [guideMode, setGuideMode] = useState<GuideMode>(initial.activeTraining.guideMode);
+  const [guideMode, setGuideMode] = useState<GuideMode>(
+    (initial.activeTraining.guideMode as string) === 'demo'
+      ? 'video'
+      : initial.activeTraining.guideMode,
+  );
+  const [selectedPartner, setSelectedPartner] = useState<'A' | 'B'>('A');
   const [stageFullscreen, setStageFullscreen] = useState<boolean>(
     initial.activeTraining.stageFullscreen,
   );
@@ -148,6 +152,10 @@ export function App() {
     : undefined;
   const activeExercise =
     activeDayExercises[exerciseIdx % activeDayExercises.length] ?? activeDay.exercises[0];
+
+  useEffect(() => {
+    setSelectedPartner('A');
+  }, [activeExercise.id]);
 
   const [demoLeft, setDemoLeft] = useState(initial.activeTraining.demoLeft);
   const [workElapsed, setWorkElapsed] = useState(initial.activeTraining.workElapsed ?? 0);
@@ -248,7 +256,9 @@ export function App() {
       setSelectedProgramIndex(cp.selectedProgramIndex);
       setExerciseIdx(cp.exerciseIdx);
       setCurrentSet(cp.currentSet);
-      setGuideMode(cp.guideMode);
+      setGuideMode(
+        (cp.guideMode as string) === 'demo' ? 'video' : cp.guideMode,
+      );
       setTimerPhase(cp.timerPhase);
       setDemoLeft(cp.demoLeft);
       setWorkElapsed(cp.workElapsed ?? 0);
@@ -1284,16 +1294,10 @@ export function App() {
                     Photo
                   </button>
                   <button
-                    className={`guide-btn ${guideMode === 'demo' ? 'active' : ''}`}
-                    onClick={() => setGuideMode('demo')}
-                  >
-                    Loop Demo
-                  </button>
-                  <button
                     className={`guide-btn ${guideMode === 'video' ? 'active' : ''}`}
                     onClick={() => setGuideMode('video')}
                   >
-                    Video + Anim
+                    Video + Muscles
                   </button>
                 </div>
 
@@ -1321,32 +1325,19 @@ export function App() {
 
             {/* Stage Middle Media Area */}
             <div className="stage-center-media">
-              {guideMode === 'demo' && (
-                <div className="demo-with-muscles-grid">
-                  <MovementCanvas
-                    pattern={activeExercise.pattern}
-                    active={guideMode === 'demo'}
-                    label={activeExercise.name}
-                  />
-                  <div className="video-muscle-panel">
-                    <MuscleHighlightMap muscles={activeExercise.targetMuscles} />
-                  </div>
-                </div>
-              )}
               <ExerciseVideoGuide
                 active={guideMode === 'video'}
                 exerciseName={activeExercise.name}
-                pattern={activeExercise.pattern}
                 targetMuscles={activeExercise.targetMuscles}
                 defaultVideoId={activeExercise.youtubeFormVideoId}
                 sessionMode={sessionMode}
+                selectedPartner={selectedPartner}
+                onSelectPartner={setSelectedPartner}
                 partnerAName={partnerAProfile.name}
                 partnerAExercise={activeExercise.partnerA.exerciseName}
-                partnerAPattern={activeExercise.partnerA.pattern}
                 partnerAVideoId={activeExercise.partnerA.youtubeVideoId}
                 partnerBName={partnerBProfile.name}
                 partnerBExercise={activeExercise.partnerB.exerciseName}
-                partnerBPattern={activeExercise.partnerB.pattern}
                 partnerBVideoId={activeExercise.partnerB.youtubeVideoId}
               />
             </div>
@@ -1355,7 +1346,16 @@ export function App() {
             <div className="stage-bottom">
               {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id && (
                 <div className="partner-split-grid">
-                  <div className="partner-card partner-a">
+                  <button
+                    type="button"
+                    className={`partner-card partner-a ${
+                      selectedPartner === 'A' ? 'active-video' : ''
+                    }`}
+                    onClick={() => {
+                      setSelectedPartner('A');
+                      setGuideMode('video');
+                    }}
+                  >
                     <div className="partner-card-left">
                       <img src={partnerAProfile.avatarUrl} alt={partnerAProfile.name} />
                       <div className="partner-card-meta">
@@ -1376,12 +1376,32 @@ export function App() {
                         </span>
                       </div>
                     </div>
-                    <span className="partner-equip-pill">
-                      {formatEquipmentGroup(activeExercise.partnerA.equipment)}
-                    </span>
-                  </div>
+                    <div className="partner-card-badges">
+                      <span
+                        className={`partner-watch-pill ${
+                          guideMode === 'video' && selectedPartner === 'A' ? 'is-live' : ''
+                        }`}
+                      >
+                        {guideMode === 'video' && selectedPartner === 'A'
+                          ? 'Showing Video'
+                          : 'Watch Video'}
+                      </span>
+                      <span className="partner-equip-pill">
+                        {formatEquipmentGroup(activeExercise.partnerA.equipment)}
+                      </span>
+                    </div>
+                  </button>
 
-                  <div className="partner-card partner-b">
+                  <button
+                    type="button"
+                    className={`partner-card partner-b ${
+                      selectedPartner === 'B' ? 'active-video' : ''
+                    }`}
+                    onClick={() => {
+                      setSelectedPartner('B');
+                      setGuideMode('video');
+                    }}
+                  >
                     <div className="partner-card-left">
                       <img src={partnerBProfile.avatarUrl} alt={partnerBProfile.name} />
                       <div className="partner-card-meta">
@@ -1402,12 +1422,23 @@ export function App() {
                         </span>
                       </div>
                     </div>
-                    <span className="partner-equip-pill">
-                      {partnerOverlap.length === 0
-                        ? formatEquipmentGroup(activeExercise.partnerB.equipment)
-                        : `Conflict: ${partnerOverlap.join(', ')}`}
-                    </span>
-                  </div>
+                    <div className="partner-card-badges">
+                      <span
+                        className={`partner-watch-pill ${
+                          guideMode === 'video' && selectedPartner === 'B' ? 'is-live' : ''
+                        }`}
+                      >
+                        {guideMode === 'video' && selectedPartner === 'B'
+                          ? 'Showing Video'
+                          : 'Watch Video'}
+                      </span>
+                      <span className="partner-equip-pill">
+                        {partnerOverlap.length === 0
+                          ? formatEquipmentGroup(activeExercise.partnerB.equipment)
+                          : `Conflict: ${partnerOverlap.join(', ')}`}
+                      </span>
+                    </div>
+                  </button>
                 </div>
               )}
 

@@ -1,47 +1,39 @@
-import { useEffect, useState } from 'react';
-import type { BodyMuscle, MovementPattern, SessionMode } from '../types/gym';
-import { MovementCanvas } from './MovementCanvas';
+import { useState } from 'react';
+import type { BodyMuscle, SessionMode } from '../types/gym';
 import { MuscleHighlightMap } from './MuscleHighlightMap';
 
 interface ExerciseVideoGuideProps {
   active: boolean;
   exerciseName: string;
-  pattern: MovementPattern;
   targetMuscles: BodyMuscle[];
   defaultVideoId: string;
   sessionMode: SessionMode;
+  selectedPartner: 'A' | 'B';
+  onSelectPartner: (partner: 'A' | 'B') => void;
   partnerAName: string;
   partnerAExercise: string;
-  partnerAPattern: MovementPattern;
   partnerAVideoId: string;
   partnerBName: string;
   partnerBExercise: string;
-  partnerBPattern: MovementPattern;
   partnerBVideoId: string;
 }
 
 export function ExerciseVideoGuide({
   active,
   exerciseName,
-  pattern,
   targetMuscles,
   defaultVideoId,
   sessionMode,
+  selectedPartner,
+  onSelectPartner,
   partnerAName,
   partnerAExercise,
-  partnerAPattern,
   partnerAVideoId,
   partnerBName,
   partnerBExercise,
-  partnerBPattern,
   partnerBVideoId,
 }: ExerciseVideoGuideProps) {
-  const [selectedPartner, setSelectedPartner] = useState<'A' | 'B'>('A');
-  const [showSplitAnim, setShowSplitAnim] = useState(true);
-
-  useEffect(() => {
-    setSelectedPartner('A');
-  }, [exerciseName, defaultVideoId]);
+  const [showMuscleMap, setShowMuscleMap] = useState(true);
 
   if (!active) return null;
 
@@ -59,43 +51,25 @@ export function ExerciseVideoGuide({
         : `${partnerBName}: ${partnerBExercise}`
       : exerciseName;
 
-  const animPattern =
-    sessionMode === 'together'
-      ? selectedPartner === 'A'
-        ? partnerAPattern
-        : partnerBPattern
-      : pattern;
-
   const embedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&loop=1&playlist=${videoId}&rel=0&modestbranding=1`;
 
   return (
     <div className="video-overlay active">
-      <div className={`video-dual-grid ${showSplitAnim ? 'with-anim-muscles' : 'single'}`}>
+      <div className={`video-dual-grid ${showMuscleMap ? 'with-muscles' : 'single'}`}>
         <div className="video-player-frame">
           <iframe
-            key={videoId}
+            key={`${selectedPartner}-${videoId}`}
             src={embedSrc}
-            title={`${activeTitle} human form demonstration`}
+            title={`${activeTitle} form demonstration`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />
         </div>
 
-        {showSplitAnim && (
-          <>
-            <div className="video-anim-panel">
-              <MovementCanvas
-                pattern={animPattern}
-                active={active && showSplitAnim}
-                label={activeTitle}
-              />
-              <span className="video-anim-caption">Loop Animation · {activeTitle}</span>
-            </div>
-
-            <div className="video-muscle-panel">
-              <MuscleHighlightMap muscles={targetMuscles} compact />
-            </div>
-          </>
+        {showMuscleMap && (
+          <div className="video-muscle-panel">
+            <MuscleHighlightMap muscles={targetMuscles} compact />
+          </div>
         )}
       </div>
 
@@ -103,14 +77,16 @@ export function ExerciseVideoGuide({
         {sessionMode === 'together' && (
           <div className="guide-switcher" role="group" aria-label="Select partner form video">
             <button
+              type="button"
               className={`guide-btn ${selectedPartner === 'A' ? 'active' : ''}`}
-              onClick={() => setSelectedPartner('A')}
+              onClick={() => onSelectPartner('A')}
             >
               {partnerAName}: {partnerAExercise}
             </button>
             <button
+              type="button"
               className={`guide-btn ${selectedPartner === 'B' ? 'active' : ''}`}
-              onClick={() => setSelectedPartner('B')}
+              onClick={() => onSelectPartner('B')}
             >
               {partnerBName}: {partnerBExercise}
             </button>
@@ -118,10 +94,11 @@ export function ExerciseVideoGuide({
         )}
 
         <button
+          type="button"
           className="mini-pill-btn"
-          onClick={() => setShowSplitAnim((prev) => !prev)}
+          onClick={() => setShowMuscleMap((prev) => !prev)}
         >
-          {showSplitAnim ? 'Human Video Only' : 'Show Video + Anim + Muscles'}
+          {showMuscleMap ? 'Video Only' : 'Show Video + Muscles'}
         </button>
 
         <a
