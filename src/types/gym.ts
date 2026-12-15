@@ -49,6 +49,7 @@ export interface PartnerAssignment {
   reps: string;
   loadHint: string;
   plateHint: string;
+  suggestedWeight: string;
   met: number;
   pattern: MovementPattern;
   youtubeVideoId: string;
@@ -61,6 +62,7 @@ export interface ExerciseItem {
   targetMuscles: BodyMuscle[];
   setsCount: number;
   repsLabel: string;
+  suggestedWeight: string;
   workSeconds: number;
   restSeconds: number;
   demoSeconds: number;

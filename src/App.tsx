@@ -108,9 +108,8 @@ export function App() {
     activeDay.exercises[exerciseIdx % activeDay.exercises.length] ?? activeDay.exercises[0];
 
   const [demoLeft, setDemoLeft] = useState(initial.activeTraining.demoLeft);
-  const [workDuration, setWorkDuration] = useState(initial.activeTraining.workDuration);
+  const [workElapsed, setWorkElapsed] = useState(initial.activeTraining.workElapsed ?? 0);
   const [restDuration, setRestDuration] = useState(initial.activeTraining.restDuration);
-  const [workLeft, setWorkLeft] = useState(initial.activeTraining.workLeft);
   const [restLeft, setRestLeft] = useState(initial.activeTraining.restLeft);
   const [timerPhase, setTimerPhase] = useState<TimerPhase>(initial.activeTraining.timerPhase);
   const [timerRunning, setTimerRunning] = useState(false);
@@ -135,9 +134,8 @@ export function App() {
       guideMode,
       timerPhase,
       demoLeft,
-      workLeft,
+      workElapsed,
       restLeft,
-      workDuration,
       restDuration,
       timerRunning,
       stageFullscreen,
@@ -155,8 +153,7 @@ export function App() {
       stageFullscreen,
       timerPhase,
       timerRunning,
-      workDuration,
-      workLeft,
+      workElapsed,
     ],
   );
 
@@ -207,9 +204,8 @@ export function App() {
       setGuideMode(cp.guideMode);
       setTimerPhase(cp.timerPhase);
       setDemoLeft(cp.demoLeft);
-      setWorkLeft(cp.workLeft);
+      setWorkElapsed(cp.workElapsed ?? 0);
       setRestLeft(cp.restLeft);
-      setWorkDuration(cp.workDuration);
       setRestDuration(cp.restDuration);
       setStageFullscreen(cp.stageFullscreen);
     }
@@ -362,12 +358,12 @@ export function App() {
     (ex = activeExercise) => {
       if (sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id) {
         speakCoach(
-          `Watch form demo for ${ex.name}. ${partnerAProfile.name}: ${ex.partnerA.exerciseName}. ${partnerBProfile.name}: ${ex.partnerB.exerciseName}. Starting active work in ${ex.demoSeconds} seconds.`,
+          `Watch form demo for ${ex.name}. ${partnerAProfile.name}: ${ex.partnerA.exerciseName}, ${ex.partnerA.reps}, suggested ${ex.partnerA.suggestedWeight}. ${partnerBProfile.name}: ${ex.partnerB.exerciseName}, ${ex.partnerB.reps}, suggested ${ex.partnerB.suggestedWeight}.`,
           voiceEnabled,
         );
       } else {
         speakCoach(
-          `Watch form demo for ${ex.name}. Starting active work in ${ex.demoSeconds} seconds.`,
+          `Watch form demo for ${ex.name}. ${ex.setsCount} sets of ${ex.repsLabel}, suggested ${ex.suggestedWeight}.`,
           voiceEnabled,
         );
       }
@@ -383,20 +379,54 @@ export function App() {
     ],
   );
 
-  const syncExerciseTimers = useCallback(
-    (demoSec: number, workSec: number, restSec: number) => {
-      setTimerRunning(false);
-      setTimerPhase('demo');
-      setDemoLeft(demoSec);
-      setWorkDuration(workSec);
-      setRestDuration(restSec);
-      setWorkLeft(workSec);
-      setRestLeft(restSec);
-    },
-    [],
-  );
+  const syncExerciseTimers = useCallback((demoSec: number, restSec: number) => {
+    setTimerRunning(false);
+    setTimerPhase('demo');
+    setDemoLeft(demoSec);
+    setWorkElapsed(0);
+    setRestDuration(restSec);
+    setRestLeft(restSec);
+  }, []);
 
-  // Countdown tick across Demo -> Active Work -> Relax / Rest
+  const advanceAfterRest = useCallback(() => {
+    if (currentSet < activeExercise.setsCount) {
+      const nextSet = currentSet + 1;
+      setCurrentSet(nextSet);
+      setWorkElapsed(0);
+      setRestLeft(restDuration);
+      setTimerPhase('work');
+      setTimerRunning(false);
+      playTone('work', soundEnabled);
+      speakCoach(
+        `Rest complete. Ready for Set ${nextSet} of ${activeExercise.setsCount}. Click Start Set when ready.`,
+        voiceEnabled,
+      );
+    } else {
+      const len = activeDay.exercises.length;
+      const nextIdx = (exerciseIdx + 1) % len;
+      const nextEx = activeDay.exercises[nextIdx];
+      setExerciseIdx(nextIdx);
+      setCurrentSet(1);
+      setDemoLeft(nextEx.demoSeconds);
+      setWorkElapsed(0);
+      setRestDuration(nextEx.restSeconds);
+      setRestLeft(nextEx.restSeconds);
+      setTimerPhase('demo');
+      setTimerRunning(false);
+      playTone('complete', soundEnabled);
+      speakCoach(`All sets done! Next workout: ${nextEx.name}.`, voiceEnabled);
+    }
+  }, [
+    activeDay.exercises,
+    activeExercise.setsCount,
+    currentSet,
+    exerciseIdx,
+    restDuration,
+    soundEnabled,
+    voiceEnabled,
+  ]);
+
+  // Countdown tick for Demo (10s) and adjustable Relax/Rest countdown; Work counts up at user's own pace
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
@@ -407,46 +437,35 @@ export function App() {
           }
           if (prev > 1) return prev - 1;
           playTone('work', soundEnabled);
-          speakCoach(`Begin active work! ${workDuration} seconds.`, voiceEnabled);
+          speakCoach(
+            `Start your ${activeExercise.repsLabel}! Click Done Set when finished.`,
+            voiceEnabled,
+          );
+          setWorkElapsed(0);
           setTimerPhase('work');
           return 0;
         });
       } else if (timerPhase === 'work') {
-        setWorkLeft((prev) => {
-          if (prev <= 4 && prev > 1) {
-            playTone('tick', soundEnabled);
-          }
-          if (prev > 1) return prev - 1;
-          playTone('rest', soundEnabled);
-          speakCoach(`Rest time! Relax for ${restDuration} seconds.`, voiceEnabled);
-          setTimerPhase('rest');
-          setStageFullscreen(false);
-          return 0;
-        });
+        setWorkElapsed((prev) => prev + 1);
       } else {
         setRestLeft((prev) => {
           if (prev <= 4 && prev > 1) {
             playTone('tick', soundEnabled);
           }
           if (prev > 1) return prev - 1;
-          playTone('work', soundEnabled);
-          speakCoach('Next set! Start active work.', voiceEnabled);
-          setCurrentSet((s) => (s < activeExercise.setsCount ? s + 1 : 1));
-          setWorkLeft(workDuration);
-          setTimerPhase('work');
-          setStageFullscreen(true);
+          advanceAfterRest();
           return restDuration;
         });
       }
     }, 1000);
     return () => window.clearInterval(id);
   }, [
-    timerRunning,
-    timerPhase,
-    workDuration,
+    activeExercise.repsLabel,
+    advanceAfterRest,
     restDuration,
-    activeExercise.setsCount,
     soundEnabled,
+    timerPhase,
+    timerRunning,
     voiceEnabled,
   ]);
 
@@ -458,7 +477,7 @@ export function App() {
     setCurrentSet(1);
     setStageFullscreen(false);
     stopCoachSpeech();
-    syncExerciseTimers(firstEx.demoSeconds, firstEx.workSeconds, firstEx.restSeconds);
+    syncExerciseTimers(firstEx.demoSeconds, firstEx.restSeconds);
   };
 
   const stepExercise = (delta: number) => {
@@ -471,86 +490,103 @@ export function App() {
     if (timerRunning) {
       setTimerPhase('demo');
       setDemoLeft(nextEx.demoSeconds);
-      setWorkDuration(nextEx.workSeconds);
+      setWorkElapsed(0);
       setRestDuration(nextEx.restSeconds);
-      setWorkLeft(nextEx.workSeconds);
       setRestLeft(nextEx.restSeconds);
       if (guideMode === 'photo') setGuideMode('video');
       setStageFullscreen(true);
       playTone('demo', soundEnabled);
       announceExerciseDemo(nextEx);
     } else {
-      syncExerciseTimers(nextEx.demoSeconds, nextEx.workSeconds, nextEx.restSeconds);
+      syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
     }
   };
 
-  const handleToggleTimer = useCallback(() => {
+  const handleDoneSet = useCallback(() => {
     setSessionChosen(true);
-    setTimerRunning((running) => {
-      const next = !running;
-      if (next) {
-        if (guideMode === 'photo') {
-          setGuideMode('video');
-        }
-        if (timerPhase === 'demo' || timerPhase === 'work') {
-          setStageFullscreen(true);
-        }
-        if (timerPhase === 'demo') {
-          playTone('demo', soundEnabled);
-          announceExerciseDemo(activeExercise);
-        } else {
-          playTone(timerPhase, soundEnabled);
-          speakCoach(
-            timerPhase === 'work' ? 'Resuming active work.' : 'Resuming rest timer.',
-            voiceEnabled,
-          );
-        }
-      } else {
-        stopCoachSpeech();
-        pushTrainingCheckpoint(householdId, buildCheckpoint(), false);
-      }
-      return next;
-    });
+    setTimerPhase('rest');
+    setRestLeft(restDuration);
+    setTimerRunning(true);
+    setStageFullscreen(false); // Exit fullscreen back to split-screen & Spotify during rest
+    playTone('rest', soundEnabled);
+    speakCoach(
+      `Set ${currentSet} complete! Rest for ${restDuration} seconds.`,
+      voiceEnabled,
+    );
+  }, [currentSet, restDuration, soundEnabled, voiceEnabled]);
+
+  const handlePrimaryAction = useCallback(() => {
+    setSessionChosen(true);
+
+    if (timerRunning && timerPhase === 'demo') {
+      // Skip remaining demo straight into lifting
+      setDemoLeft(0);
+      setWorkElapsed(0);
+      setTimerPhase('work');
+      playTone('work', soundEnabled);
+      speakCoach(
+        `Start your ${activeExercise.repsLabel}. Click Done Set when finished.`,
+        voiceEnabled,
+      );
+      return;
+    }
+
+    if (timerRunning && timerPhase === 'work') {
+      handleDoneSet();
+      return;
+    }
+
+    if (timerPhase === 'rest') {
+      // Skip rest -> advance to next set and open fullscreen ready
+      advanceAfterRest();
+      return;
+    }
+
+    // Idle / Ready -> Start Set (show demo first if Set 1 & demoLeft > 0, else go straight to lifting)
+    if (guideMode === 'photo') {
+      setGuideMode('video');
+    }
+    setStageFullscreen(true);
+    setTimerRunning(true);
+    if (timerPhase === 'demo' && demoLeft > 0 && currentSet === 1) {
+      playTone('demo', soundEnabled);
+      announceExerciseDemo(activeExercise);
+    } else {
+      setTimerPhase('work');
+      setWorkElapsed(0);
+      playTone('work', soundEnabled);
+      speakCoach(
+        `Set ${currentSet}. ${activeExercise.repsLabel}. Click Done Set when finished.`,
+        voiceEnabled,
+      );
+    }
   }, [
     activeExercise,
+    advanceAfterRest,
     announceExerciseDemo,
-    buildCheckpoint,
+    currentSet,
+    demoLeft,
     guideMode,
-    householdId,
+    handleDoneSet,
     soundEnabled,
     timerPhase,
+    timerRunning,
     voiceEnabled,
   ]);
-
-  const handleSkipDemoToWork = () => {
-    setDemoLeft(0);
-    setTimerPhase('work');
-    setTimerRunning(true);
-    setStageFullscreen(true);
-    if (guideMode === 'photo') setGuideMode('video');
-    playTone('work', soundEnabled);
-    speakCoach(`Begin active work! ${workDuration} seconds.`, voiceEnabled);
-  };
 
   const handleResetTimers = () => {
     stopCoachSpeech();
     setStageFullscreen(false);
-    syncExerciseTimers(
-      activeExercise.demoSeconds,
-      activeExercise.workSeconds,
-      activeExercise.restSeconds,
-    );
+    syncExerciseTimers(activeExercise.demoSeconds, activeExercise.restSeconds);
   };
 
-  const handleAdjustTimer = (which: 'work' | 'rest', delta: number) => {
-    if (which === 'work') {
-      const next = Math.max(15, Math.min(300, workDuration + delta));
-      setWorkDuration(next);
-      if (!timerRunning || timerPhase !== 'work') setWorkLeft(next);
+  const handleAdjustRest = (delta: number) => {
+    const next = Math.max(15, Math.min(300, restDuration + delta));
+    setRestDuration(next);
+    if (!timerRunning || timerPhase !== 'rest') {
+      setRestLeft(next);
     } else {
-      const next = Math.max(15, Math.min(300, restDuration + delta));
-      setRestDuration(next);
-      if (!timerRunning || timerPhase !== 'rest') setRestLeft(next);
+      setRestLeft((prev) => Math.max(5, prev + delta));
     }
   };
 
@@ -656,7 +692,7 @@ export function App() {
         const tag = (document.activeElement as HTMLElement | null)?.tagName;
         if (tag !== 'INPUT' && tag !== 'BUTTON') {
           e.preventDefault();
-          handleToggleTimer();
+          handlePrimaryAction();
           return;
         }
       }
@@ -688,7 +724,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     calendarModalOpen,
-    handleToggleTimer,
+    handlePrimaryAction,
     muscleModalOpen,
     profileModalOpen,
     restModalOpen,
@@ -741,7 +777,7 @@ export function App() {
       ref={shellRef}
       className={`tv-shell ${oledShiftEnabled ? 'oled-shift' : ''} ${
         anyModalOpen ? 'modal-active' : ''
-      }`}
+      } ${stageFullscreen ? 'stage-fullscreen' : ''}`}
     >
       {/* Top Bar */}
       <header className="topbar">
@@ -910,8 +946,8 @@ export function App() {
 
                 <div className="exercise-nav-pills">
                   {timerRunning && timerPhase === 'demo' && (
-                    <button className="mini-pill-btn active-pill" onClick={handleSkipDemoToWork}>
-                      Skip Demo → Start Work
+                    <button className="mini-pill-btn active-pill" onClick={handlePrimaryAction}>
+                      Skip Demo → Lift Now
                     </button>
                   )}
                   <button
@@ -969,7 +1005,7 @@ export function App() {
                           {activeExercise.partnerA.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          {activeExercise.partnerA.loadHint} · {activeExercise.partnerA.plateHint} · ~{partnerACalories} kcal
+                          Suggested: <strong>{activeExercise.partnerA.suggestedWeight}</strong> · ~{partnerACalories} kcal
                         </span>
                       </div>
                     </div>
@@ -992,7 +1028,7 @@ export function App() {
                           {activeExercise.partnerB.exerciseName}
                         </span>
                         <span className="partner-sub">
-                          {activeExercise.partnerB.loadHint} · {activeExercise.partnerB.plateHint} · ~{partnerBCalories} kcal
+                          Suggested: <strong>{activeExercise.partnerB.suggestedWeight}</strong> · ~{partnerBCalories} kcal
                         </span>
                       </div>
                     </div>
@@ -1005,7 +1041,7 @@ export function App() {
                 </div>
               )}
 
-              {/* Dual Timers & Manual Prev / Start / Reset / Next Controls */}
+              {/* Rep-Paced Set Box + Adjustable Relax/Rest Countdown + Done Set / Prev / Next Controls */}
               <div className="timer-hud">
                 <div
                   className={`timer-box ${
@@ -1020,40 +1056,27 @@ export function App() {
                     <span>
                       {timerPhase === 'demo' && timerRunning
                         ? 'Form Demo Countdown'
-                        : 'Active Work'}
+                        : `Set ${currentSet} of ${activeExercise.setsCount}`}
                     </span>
                     <span>
-                      {timerPhase === 'demo' && timerRunning
-                        ? 'Watch Form'
-                        : timerRunning && timerPhase === 'work'
-                          ? 'Active'
-                          : workLeft === 0
-                            ? 'Done'
-                            : 'Ready'}
+                      {timerPhase === 'demo' && timerRunning ? (
+                        'Watch Form'
+                      ) : timerRunning && timerPhase === 'work' ? (
+                        <span className="elapsed-badge">Elapsed {formatTimer(workElapsed)}</span>
+                      ) : (
+                        'Own Pace'
+                      )}
                     </span>
                   </div>
                   <div className="timer-main-row">
                     <div className="timer-value">
                       {timerPhase === 'demo' && timerRunning
                         ? formatTimer(demoLeft)
-                        : formatTimer(workLeft)}
+                        : activeExercise.repsLabel}
                     </div>
-                    <div className="timer-adjust-group">
-                      <button
-                        className="timer-adjust-btn"
-                        onClick={() => handleAdjustTimer('work', -15)}
-                        aria-label="Decrease work timer 15 seconds"
-                      >
-                        -15s
-                      </button>
-                      <button
-                        className="timer-adjust-btn"
-                        onClick={() => handleAdjustTimer('work', 15)}
-                        aria-label="Increase work timer 15 seconds"
-                      >
-                        +15s
-                      </button>
-                    </div>
+                    <span className="rep-sub-meta">
+                      {activeExercise.suggestedWeight}
+                    </span>
                   </div>
                   <div className="timer-track">
                     <div
@@ -1062,7 +1085,7 @@ export function App() {
                         width:
                           timerPhase === 'demo' && timerRunning
                             ? `${(demoLeft / activeExercise.demoSeconds) * 100}%`
-                            : `${(workLeft / workDuration) * 100}%`,
+                            : `${(currentSet / activeExercise.setsCount) * 100}%`,
                       }}
                     />
                   </div>
@@ -1075,21 +1098,21 @@ export function App() {
                 >
                   <div className="timer-header">
                     <span>Relax / Rest</span>
-                    <span>{timerRunning && timerPhase === 'rest' ? 'Resting' : 'Standby'}</span>
+                    <span>{timerRunning && timerPhase === 'rest' ? 'Resting' : 'Adjustable'}</span>
                   </div>
                   <div className="timer-main-row">
                     <div className="timer-value">{formatTimer(restLeft)}</div>
                     <div className="timer-adjust-group">
                       <button
                         className="timer-adjust-btn"
-                        onClick={() => handleAdjustTimer('rest', -15)}
+                        onClick={() => handleAdjustRest(-15)}
                         aria-label="Decrease rest timer 15 seconds"
                       >
                         -15s
                       </button>
                       <button
                         className="timer-adjust-btn"
-                        onClick={() => handleAdjustTimer('rest', 15)}
+                        onClick={() => handleAdjustRest(15)}
                         aria-label="Increase rest timer 15 seconds"
                       >
                         +15s
@@ -1126,25 +1149,44 @@ export function App() {
                     </svg>
                   </button>
 
-                  <button className="btn-primary-start" onClick={handleToggleTimer}>
-                    {timerRunning ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <rect x="6" y="4" width="4" height="16" />
-                        <rect x="14" y="4" width="4" height="16" />
-                      </svg>
+                  <button className="btn-primary-start" onClick={handlePrimaryAction}>
+                    {timerRunning && timerPhase === 'work' ? (
+                      <>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        <span>Done Set</span>
+                      </>
+                    ) : timerRunning && timerPhase === 'demo' ? (
+                      <>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <polygon points="6,4 20,12 6,20" />
+                        </svg>
+                        <span>Start Lift</span>
+                      </>
+                    ) : timerPhase === 'rest' ? (
+                      <>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="13 17 18 12 13 7" />
+                          <polyline points="6 17 11 12 6 7" />
+                        </svg>
+                        <span>Skip Rest</span>
+                      </>
                     ) : (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <polygon points="6,4 20,12 6,20" />
-                      </svg>
+                      <>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                          <polygon points="6,4 20,12 6,20" />
+                        </svg>
+                        <span>Start Set</span>
+                      </>
                     )}
-                    <span>{timerRunning ? 'Pause' : 'Start'}</span>
                   </button>
 
                   <button
                     className="btn-circle"
                     onClick={handleResetTimers}
-                    aria-label="Reset timers"
-                    title="Reset timers"
+                    aria-label="Reset set and rest timer"
+                    title="Reset set and rest timer"
                   >
                     <svg
                       width="20"

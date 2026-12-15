@@ -8,9 +8,8 @@ export interface ActiveTrainingCheckpoint {
   guideMode: GuideMode;
   timerPhase: TimerPhase;
   demoLeft: number;
-  workLeft: number;
+  workElapsed: number;
   restLeft: number;
-  workDuration: number;
   restDuration: number;
   timerRunning: boolean;
   stageFullscreen: boolean;

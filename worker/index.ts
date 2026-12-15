@@ -8,9 +8,8 @@ export interface ActiveTrainingCheckpoint {
   guideMode: 'photo' | 'demo' | 'video';
   timerPhase: 'demo' | 'work' | 'rest';
   demoLeft: number;
-  workLeft: number;
+  workElapsed: number;
   restLeft: number;
-  workDuration: number;
   restDuration: number;
   timerRunning: boolean;
   stageFullscreen: boolean;
@@ -179,7 +178,22 @@ export class GymHouseholdDO extends DurableObject<Env> {
       .toArray()[0];
 
     const activeTraining: ActiveTrainingCheckpoint = trainingRow
-      ? (JSON.parse(trainingRow.checkpoint_json) as ActiveTrainingCheckpoint)
+      ? {
+          sessionChosen: false,
+          selectedProgramIndex: 0,
+          exerciseIdx: 0,
+          currentSet: 1,
+          guideMode: 'photo',
+          timerPhase: 'demo',
+          demoLeft: 10,
+          workElapsed: 0,
+          restLeft: 75,
+          restDuration: 75,
+          timerRunning: false,
+          stageFullscreen: false,
+          updatedAt: metaRow.updated_at,
+          ...(JSON.parse(trainingRow.checkpoint_json) as Partial<ActiveTrainingCheckpoint>),
+        }
       : {
           sessionChosen: false,
           selectedProgramIndex: 0,
@@ -188,9 +202,8 @@ export class GymHouseholdDO extends DurableObject<Env> {
           guideMode: 'photo',
           timerPhase: 'demo',
           demoLeft: 10,
-          workLeft: 50,
+          workElapsed: 0,
           restLeft: 75,
-          workDuration: 50,
           restDuration: 75,
           timerRunning: false,
           stageFullscreen: false,
