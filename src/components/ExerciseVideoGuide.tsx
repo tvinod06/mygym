@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { MovementPattern, SessionMode } from '../types/gym';
+import type { BodyMuscle, MovementPattern, SessionMode } from '../types/gym';
 import { MovementCanvas } from './MovementCanvas';
+import { MuscleHighlightMap } from './MuscleHighlightMap';
 
 interface ExerciseVideoGuideProps {
   active: boolean;
   exerciseName: string;
   pattern: MovementPattern;
+  targetMuscles: BodyMuscle[];
   defaultVideoId: string;
   sessionMode: SessionMode;
   partnerAName: string;
@@ -22,6 +24,7 @@ export function ExerciseVideoGuide({
   active,
   exerciseName,
   pattern,
+  targetMuscles,
   defaultVideoId,
   sessionMode,
   partnerAName,
@@ -67,7 +70,7 @@ export function ExerciseVideoGuide({
 
   return (
     <div className="video-overlay active">
-      <div className={`video-dual-grid ${showSplitAnim ? 'with-anim' : 'single'}`}>
+      <div className={`video-dual-grid ${showSplitAnim ? 'with-anim-muscles' : 'single'}`}>
         <div className="video-player-frame">
           <iframe
             key={videoId}
@@ -79,14 +82,20 @@ export function ExerciseVideoGuide({
         </div>
 
         {showSplitAnim && (
-          <div className="video-anim-panel">
-            <MovementCanvas
-              pattern={animPattern}
-              active={active && showSplitAnim}
-              label={activeTitle}
-            />
-            <span className="video-anim-caption">Loop Animation · {activeTitle}</span>
-          </div>
+          <>
+            <div className="video-anim-panel">
+              <MovementCanvas
+                pattern={animPattern}
+                active={active && showSplitAnim}
+                label={activeTitle}
+              />
+              <span className="video-anim-caption">Loop Animation · {activeTitle}</span>
+            </div>
+
+            <div className="video-muscle-panel">
+              <MuscleHighlightMap muscles={targetMuscles} compact />
+            </div>
+          </>
         )}
       </div>
 
@@ -112,7 +121,7 @@ export function ExerciseVideoGuide({
           className="mini-pill-btn"
           onClick={() => setShowSplitAnim((prev) => !prev)}
         >
-          {showSplitAnim ? 'Human Video Only' : 'Show Video + Animation'}
+          {showSplitAnim ? 'Human Video Only' : 'Show Video + Anim + Muscles'}
         </button>
 
         <a

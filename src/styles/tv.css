@@ -532,16 +532,137 @@ input {
   min-height: 0;
   width: 100%;
   display: grid;
-  gap: 12px;
+  gap: 10px;
   align-items: stretch;
 }
 
-.video-dual-grid.with-anim {
-  grid-template-columns: 1.35fr 1fr;
+.video-dual-grid.with-anim-muscles {
+  grid-template-columns: 1.25fr 0.95fr 0.9fr;
 }
 
 .video-dual-grid.single {
   grid-template-columns: 1fr;
+}
+
+.demo-with-muscles-grid {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.35fr 0.9fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.video-muscle-panel {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--rule);
+  background: var(--window);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 120px;
+  overflow: hidden;
+}
+
+.muscle-map-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.muscle-svgs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+}
+
+.muscle-view-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+  min-height: 0;
+}
+
+.muscle-view-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-subtle);
+}
+
+.muscle-anatomy-svg {
+  width: 100%;
+  max-height: 195px;
+  height: auto;
+  display: block;
+}
+
+.muscle-map-wrap.compact .muscle-anatomy-svg {
+  max-height: 160px;
+}
+
+.muscle-pills-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.muscle-target-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.muscle-target-pill.primary {
+  background: rgba(146, 181, 134, 0.2);
+  border: 1px solid var(--accent-green);
+  color: var(--accent-green);
+}
+
+.muscle-target-pill.secondary {
+  background: rgba(212, 187, 121, 0.14);
+  border: 1px solid rgba(212, 187, 121, 0.45);
+  color: var(--accent-gold);
+}
+
+.primary-muscle-tag {
+  border-color: rgba(146, 181, 134, 0.55);
+  color: var(--accent-green);
+}
+
+.muscle-modal-split {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.muscle-audit-preview {
+  background: var(--surface-dark);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+  padding: 14px 12px;
+}
+
+.muscle-audit-card.selected-muscle {
+  background: var(--surface-card);
+  border-color: var(--accent-green);
 }
 
 .video-player-frame {
@@ -1767,7 +1888,9 @@ input {
   }
   .partner-split-grid,
   .calendar-grid-two,
-  .video-dual-grid.with-anim,
+  .video-dual-grid.with-anim-muscles,
+  .demo-with-muscles-grid,
+  .muscle-modal-split,
   .timer-hud {
     grid-template-columns: 1fr;
   }

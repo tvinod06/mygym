@@ -4,6 +4,7 @@ import { ExerciseVideoGuide } from './components/ExerciseVideoGuide';
 import { LogWorkoutWeightsModal } from './components/LogWorkoutWeightsModal';
 import { MediaHub } from './components/MediaHub';
 import { MovementCanvas } from './components/MovementCanvas';
+import { DISPLAY_MUSCLE_LABELS, MuscleHighlightMap } from './components/MuscleHighlightMap';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
@@ -1220,8 +1221,15 @@ export function App() {
                     {activeExercise.setsCount} · {activeExercise.repsLabel}
                   </span>
                   <span className="equipment-tag">{equipTagText}</span>
-                  <span className="equipment-tag">{activeExercise.muscleGroup}</span>
                   <span className="calorie-tag">~{activeExerciseCalories} kcal</span>
+                  {activeExercise.targetMuscles.map((m, idx) => (
+                    <span
+                      key={m}
+                      className={`equipment-tag ${idx === 0 ? 'primary-muscle-tag' : ''}`}
+                    >
+                      {DISPLAY_MUSCLE_LABELS[m]}
+                    </span>
+                  ))}
                   {activeExerciseDoneToday && (
                     <span className="conflict-badge">Done Today ✓</span>
                   )}
@@ -1282,15 +1290,23 @@ export function App() {
 
             {/* Stage Middle Media Area */}
             <div className="stage-center-media">
-              <MovementCanvas
-                pattern={activeExercise.pattern}
-                active={guideMode === 'demo'}
-                label={activeExercise.name}
-              />
+              {guideMode === 'demo' && (
+                <div className="demo-with-muscles-grid">
+                  <MovementCanvas
+                    pattern={activeExercise.pattern}
+                    active={guideMode === 'demo'}
+                    label={activeExercise.name}
+                  />
+                  <div className="video-muscle-panel">
+                    <MuscleHighlightMap muscles={activeExercise.targetMuscles} />
+                  </div>
+                </div>
+              )}
               <ExerciseVideoGuide
                 active={guideMode === 'video'}
                 exerciseName={activeExercise.name}
                 pattern={activeExercise.pattern}
+                targetMuscles={activeExercise.targetMuscles}
                 defaultVideoId={activeExercise.youtubeFormVideoId}
                 sessionMode={sessionMode}
                 partnerAName={partnerAProfile.name}
