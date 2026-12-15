@@ -2,8 +2,24 @@ export type Equipment = 'treadmill' | 'bench' | 'dumbbells' | 'barbell';
 
 export type EquipmentStation = 'bench_barbell' | 'dumbbells' | 'treadmill';
 
-export type MuscleGroup =
+export type BodyMuscle =
   | 'Chest'
+  | 'Lats & Mid-Back'
+  | 'Traps'
+  | 'Front & Side Delts'
+  | 'Rear Delts'
+  | 'Biceps'
+  | 'Triceps'
+  | 'Forearms'
+  | 'Quads'
+  | 'Hamstrings'
+  | 'Glutes'
+  | 'Calves'
+  | 'Abs & Obliques'
+  | 'Lower Back';
+
+export type MuscleGroup =
+  | BodyMuscle
   | 'Shoulders'
   | 'Upper Back'
   | 'Quads & Glutes'
@@ -32,6 +48,7 @@ export interface PartnerAssignment {
   sets: string;
   reps: string;
   loadHint: string;
+  plateHint: string;
   pattern: MovementPattern;
   youtubeVideoId: string;
 }
@@ -40,6 +57,7 @@ export interface ExerciseItem {
   id: string;
   name: string;
   muscleGroup: MuscleGroup;
+  targetMuscles: BodyMuscle[];
   setsCount: number;
   repsLabel: string;
   workSeconds: number;
@@ -57,7 +75,8 @@ export interface ExerciseItem {
 
 export interface WorkoutDay {
   id: string;
-  dayNumber: number; // 1..5
+  dayNumber: number; // 1..6
+  isOptional?: boolean;
   shortTitle: string;
   focus: string;
   goalNote: string;
@@ -88,8 +107,8 @@ export interface UserProfile {
   targetMuscleMassKg: number;
   weeklyTargetDays: number;
   weeklyTargetMinutes: number;
-  programCursor: number; // 0..4 index into the 5-day sequence
-  restOffsetDays: number; // flexible rest/skip day counter
+  programCursor: number; // 0..4 index into core 5-day sequence
+  restOffsetDays: number;
   history: HistoryEntry[];
 }
 

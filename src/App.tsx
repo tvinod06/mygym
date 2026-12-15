@@ -3,6 +3,7 @@ import { CalendarModal } from './components/CalendarModal';
 import { ExerciseVideoGuide } from './components/ExerciseVideoGuide';
 import { MediaHub } from './components/MediaHub';
 import { MovementCanvas } from './components/MovementCanvas';
+import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
 import { SessionStartModal } from './components/SessionStartModal';
@@ -71,6 +72,7 @@ export function App() {
   const [restModalOpen, setRestModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+  const [muscleModalOpen, setMuscleModalOpen] = useState(false);
 
   // Timers (Demo Preview -> Active Work -> Relax/Rest)
   const activeDay = FIVE_DAY_PROGRAM[selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
@@ -364,6 +366,10 @@ export function App() {
           setCalendarModalOpen(false);
           return;
         }
+        if (muscleModalOpen) {
+          setMuscleModalOpen(false);
+          return;
+        }
         if (restModalOpen) {
           setRestModalOpen(false);
           return;
@@ -424,6 +430,7 @@ export function App() {
   }, [
     calendarModalOpen,
     handleToggleTimer,
+    muscleModalOpen,
     profileModalOpen,
     restModalOpen,
     sessionModalOpen,
@@ -489,6 +496,10 @@ export function App() {
 
           <button className="rest-action-btn" onClick={() => setCalendarModalOpen(true)}>
             <span>Calendar</span>
+          </button>
+
+          <button className="rest-action-btn" onClick={() => setMuscleModalOpen(true)}>
+            <span>14/14 Muscles</span>
           </button>
 
           <button className="rest-action-btn" onClick={() => setRestModalOpen(true)}>
@@ -647,7 +658,9 @@ export function App() {
                         <span className="partner-move-title">
                           {activeExercise.partnerA.exerciseName}
                         </span>
-                        <span className="partner-sub">{activeExercise.partnerA.loadHint}</span>
+                        <span className="partner-sub">
+                          {activeExercise.partnerA.loadHint} · {activeExercise.partnerA.plateHint}
+                        </span>
                       </div>
                     </div>
                     <span className="partner-equip-pill">
@@ -668,7 +681,9 @@ export function App() {
                         <span className="partner-move-title">
                           {activeExercise.partnerB.exerciseName}
                         </span>
-                        <span className="partner-sub">{activeExercise.partnerB.loadHint}</span>
+                        <span className="partner-sub">
+                          {activeExercise.partnerB.loadHint} · {activeExercise.partnerB.plateHint}
+                        </span>
                       </div>
                     </div>
                     <span className="partner-equip-pill">
@@ -861,8 +876,8 @@ export function App() {
             </div>
           </div>
 
-          {/* 5-Day Rolling Workout Plan */}
-          <div className="plan-strip" role="list" aria-label="5-day rolling workout plan">
+          {/* 5-Day Core + Optional Day 6 Rolling Workout Plan */}
+          <div className="plan-strip" role="list" aria-label="Rolling workout plan">
             {rollingSlots.map((slot) => {
               const isSelected = slot.programIndex === selectedProgramIndex;
               return (
@@ -870,14 +885,22 @@ export function App() {
                   key={slot.day.id}
                   className={`day-card ${isSelected ? 'active' : ''} ${
                     slot.isTodayLoggedRest ? 'skipped' : ''
-                  }`}
+                  } ${slot.day.isOptional ? 'optional' : ''}`}
                   onClick={() => selectDay(slot.programIndex)}
                 >
                   <div className="day-row">
                     <span>
-                      Day {slot.day.dayNumber} · {slot.projectedDayName}
+                      {slot.day.isOptional
+                        ? 'Day 6 · Bonus'
+                        : `Day ${slot.day.dayNumber} · ${slot.projectedDayName}`}
                     </span>
-                    <span>{slot.isTodayLoggedRest ? 'Rest' : slot.projectedDayNum}</span>
+                    <span>
+                      {slot.isTodayLoggedRest
+                        ? 'Rest'
+                        : slot.day.isOptional
+                          ? 'Opt'
+                          : slot.projectedDayNum}
+                    </span>
                   </div>
                   <div className="day-focus">
                     {slot.isTodayLoggedRest ? 'Rest Logged' : slot.day.shortTitle}
@@ -1047,6 +1070,11 @@ export function App() {
           )
         }
         onClose={() => setCalendarModalOpen(false)}
+      />
+
+      <MuscleCoverageModal
+        open={muscleModalOpen}
+        onClose={() => setMuscleModalOpen(false)}
       />
     </div>
   );

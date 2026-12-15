@@ -1,4 +1,6 @@
+import { ALL_BODY_MUSCLES } from '../data/program';
 import type {
+  BodyMuscle,
   Equipment,
   EquipmentStation,
   ExerciseItem,
@@ -8,7 +10,7 @@ import type {
   WorkoutDay,
 } from '../types/gym';
 
-// Weight bench has the barbell stand attached, so bench + barbell share one physical station
+// YOLEO 6-in-1 Weight Bench has the barbell stand, preacher pad, and leg developer attached on one frame
 export function toEquipmentStations(equipment: Equipment[]): EquipmentStation[] {
   const stations = new Set<EquipmentStation>();
   for (const item of equipment) {
@@ -53,6 +55,55 @@ export function validateProgramNoConflicts(program: WorkoutDay[]): {
   return { valid: violations.length === 0, violations };
 }
 
+export interface MuscleCoverageItem {
+  muscle: BodyMuscle;
+  covered: boolean;
+  days: Array<{ dayNumber: number; shortTitle: string; exercises: string[] }>;
+}
+
+export function auditFullBodyMuscleCoverage(
+  program: WorkoutDay[],
+  options: { includeOptional?: boolean } = {},
+): {
+  totalMuscles: number;
+  coveredCount: number;
+  missing: BodyMuscle[];
+  breakdown: MuscleCoverageItem[];
+} {
+  const relevantDays = options.includeOptional
+    ? program
+    : program.filter((d) => !d.isOptional);
+
+  const breakdown: MuscleCoverageItem[] = ALL_BODY_MUSCLES.map((muscle) => {
+    const days: Array<{ dayNumber: number; shortTitle: string; exercises: string[] }> = [];
+    for (const day of relevantDays) {
+      const matchedExercises = day.exercises
+        .filter((ex) => ex.targetMuscles.includes(muscle))
+        .map((ex) => ex.name);
+      if (matchedExercises.length > 0) {
+        days.push({
+          dayNumber: day.dayNumber,
+          shortTitle: day.shortTitle,
+          exercises: matchedExercises,
+        });
+      }
+    }
+    return {
+      muscle,
+      covered: days.length > 0,
+      days,
+    };
+  });
+
+  const missing = breakdown.filter((b) => !b.covered).map((b) => b.muscle);
+  return {
+    totalMuscles: ALL_BODY_MUSCLES.length,
+    coveredCount: ALL_BODY_MUSCLES.length - missing.length,
+    missing,
+    breakdown,
+  };
+}
+
 export function getTodayISO(now = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -71,14 +122,19 @@ export function getRollingPlanSlots(
   );
   const recentCompletedDayNumbers = new Set(
     profile.history
-      .slice(-5)
+      .slice(-6)
       .filter((entry) => entry.type === 'completed')
       .map((entry) => entry.dayNumber),
   );
 
-  return Array.from({ length: program.length }, (_, offset) => {
-    const programIndex = (profile.programCursor + offset) % program.length;
-    const day = program[programIndex];
+  const coreDays = program.filter((d) => !d.isOptional);
+  const optionalDays = program.filter((d) => d.isOptional);
+  const coreCount = Math.max(1, coreDays.length);
+
+  // Rolling 5 core days anchored at user's cursor, followed by optional Day 6 bonus slot
+  const coreSlots: RollingDaySlot[] = Array.from({ length: coreCount }, (_, offset) => {
+    const programIndex = (profile.programCursor + offset) % coreCount;
+    const day = coreDays[programIndex];
     const projected = new Date(baseDate);
     const calendarShift = offset + (todayLoggedRest ? 1 : 0);
     projected.setDate(projected.getDate() + calendarShift);
@@ -97,6 +153,27 @@ export function getRollingPlanSlots(
       isCompletedRecently: recentCompletedDayNumbers.has(day.dayNumber),
     };
   });
+
+  const optionalSlots: RollingDaySlot[] = optionalDays.map((day, idx) => {
+    const programIndex = coreCount + idx;
+    const projected = new Date(baseDate);
+    projected.setDate(projected.getDate() + coreCount + idx + (todayLoggedRest ? 1 : 0));
+    const projectedDayName = projected.toLocaleDateString('en-US', { weekday: 'short' });
+    const projectedDayNum = projected.getDate();
+
+    return {
+      programIndex,
+      day,
+      projectedDateLabel: 'Optional',
+      projectedDayName,
+      projectedDayNum,
+      isCurrentNext: false,
+      isTodayLoggedRest: false,
+      isCompletedRecently: recentCompletedDayNumbers.has(day.dayNumber),
+    };
+  });
+
+  return [...coreSlots, ...optionalSlots];
 }
 
 export function logRestDayForProfiles(
@@ -134,6 +211,7 @@ export function completeWorkoutDayForProfiles(
 ): UserProfile[] {
   const dateISO = getTodayISO(now);
   const completedDay = program[dayIndex] ?? program[0];
+  const coreCount = Math.max(1, program.filter((d) => !d.isOptional).length);
   const targetSet = new Set(targetIds);
 
   return profiles.map((profile) => {
@@ -149,7 +227,10 @@ export function completeWorkoutDayForProfiles(
       dayTitle: completedDay.shortTitle,
       durationMinutes: completedDay.estimatedMinutes,
     };
-    const nextCursor = (dayIndex + 1) % program.length;
+    // Optional Day 6 does not break or skip the 5-day core rolling pointer
+    const nextCursor = completedDay.isOptional
+      ? profile.programCursor
+      : (dayIndex + 1) % coreCount;
     return {
       ...profile,
       programCursor: nextCursor,
