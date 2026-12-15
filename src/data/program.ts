@@ -1141,45 +1141,61 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
 ];
 
 export const MEDIA_PRESETS = {
-  youtube: {
-    label: 'YouTube',
+  ytmusic: {
+    label: 'YT Music',
     comingSoon: false,
-    title: '4K Scenic Alpine Run & Beats',
-    sub: 'YouTube · 128 BPM · 4K Stream',
-    thumb: '/images/juice-1.jpg',
-    embedUrl: 'https://www.youtube-nocookie.com/embed/vPhg6sc1Mk4?rel=0&modestbranding=1',
-    launchUrl: 'https://www.youtube.com/results?search_query=4k+scenic+treadmill+run+workout+music',
+    title: 'High-Energy Workout Synthwave Radio',
+    sub: 'YouTube Music · Inline Stream · Sign in via Open YT Music',
+    thumb: '/images/juice-4.jpg',
+    embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?rel=0&modestbranding=1',
+    launchUrl: 'https://music.youtube.com',
     queue: [
       {
-        title: '4K Swiss Alps Treadmill Run',
-        sub: 'YouTube · 45 min · Scenic 4K',
-        embedUrl: 'https://www.youtube-nocookie.com/embed/vPhg6sc1Mk4?rel=0&modestbranding=1',
-        thumb: '/images/juice-1.jpg',
+        title: 'Workout Synthwave Beats Radio',
+        sub: 'YT Music · Inline Audio/Video',
+        embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?rel=0&modestbranding=1',
+        thumb: '/images/juice-4.jpg',
       },
       {
-        title: 'Workout Bass & Beats Mix',
-        sub: 'YouTube · High Energy',
+        title: 'Lofi Focus & Cool-Down Radio',
+        sub: 'YT Music · Steady Recovery',
         embedUrl: 'https://www.youtube-nocookie.com/embed/jfKfPfyJRdk?rel=0&modestbranding=1',
+        thumb: '/images/juice-1.jpg',
+      },
+    ],
+  },
+  spotify: {
+    label: 'Spotify',
+    comingSoon: false,
+    title: 'Beast Mode · Heavy Lifting Mix',
+    sub: 'Spotify · Inline Player · Log in via Open Spotify for full tracks',
+    thumb: '/images/juice-2.jpg',
+    embedUrl:
+      'https://open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP?utm_source=generator&theme=0',
+    launchUrl: 'https://open.spotify.com',
+    queue: [
+      {
+        title: 'Beast Mode Strength Mix',
+        sub: 'Spotify · Inline Playlist',
+        embedUrl:
+          'https://open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP?utm_source=generator&theme=0',
+        thumb: '/images/juice-2.jpg',
+      },
+      {
+        title: 'Gym Hits & Cardio Tempo',
+        sub: 'Spotify · Inline Playlist',
+        embedUrl:
+          'https://open.spotify.com/embed/playlist/37i9dQZF1DXdxcBWuJkbcy?utm_source=generator&theme=0',
         thumb: '/images/juice-4.jpg',
       },
     ],
   },
-  ytmusic: {
-    label: 'YT Music',
+  youtube: {
+    label: 'YouTube',
     comingSoon: true,
-    title: 'YouTube Music — Coming Soon',
-    sub: 'Coming Soon · Use YouTube tab for music & mixes today',
-    thumb: '/images/juice-4.jpg',
-    embedUrl: '',
-    launchUrl: '',
-    queue: [],
-  },
-  spotify: {
-    label: 'Spotify',
-    comingSoon: true,
-    title: 'Spotify — Coming Soon',
-    sub: 'Coming Soon · Direct account playback in a future update',
-    thumb: '/images/juice-2.jpg',
+    title: 'YouTube Video — Coming Soon',
+    sub: 'Coming Soon · Use YT Music or Spotify tabs for inline audio now',
+    thumb: '/images/juice-1.jpg',
     embedUrl: '',
     launchUrl: '',
     queue: [],

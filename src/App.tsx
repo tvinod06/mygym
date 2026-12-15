@@ -50,7 +50,7 @@ export function App() {
   const [activeProfileId, setActiveProfileId] = useState<string>(initial.activeProfileId);
   const [sessionMode, setSessionMode] = useState<SessionMode>(initial.sessionMode);
   const [activeMediaApp, setActiveMediaApp] = useState<MediaAppKey>(initial.activeMediaApp);
-  const [customYouTubeEmbed, setCustomYouTubeEmbed] = useState(initial.customYouTubeEmbed);
+  const [customMusicEmbeds, setCustomMusicEmbeds] = useState(initial.customMusicEmbeds);
   const [soundEnabled, setSoundEnabled] = useState(initial.soundEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState(initial.voiceEnabled);
   const [oledShiftEnabled, setOledShiftEnabled] = useState(initial.oledShiftEnabled);
@@ -97,7 +97,7 @@ export function App() {
       activeProfileId,
       sessionMode,
       activeMediaApp,
-      customYouTubeEmbed,
+      customMusicEmbeds,
       soundEnabled,
       voiceEnabled,
       oledShiftEnabled,
@@ -107,7 +107,7 @@ export function App() {
     activeProfileId,
     sessionMode,
     activeMediaApp,
-    customYouTubeEmbed,
+    customMusicEmbeds,
     soundEnabled,
     voiceEnabled,
     oledShiftEnabled,
@@ -1028,8 +1028,10 @@ export function App() {
           <MediaHub
             activeApp={activeMediaApp}
             onSelectApp={setActiveMediaApp}
-            customYouTubeEmbed={customYouTubeEmbed}
-            onSaveCustomYouTube={(url, label) => setCustomYouTubeEmbed({ url, label })}
+            customMusicEmbeds={customMusicEmbeds}
+            onSaveCustomMusic={(app, url, label) =>
+              setCustomMusicEmbeds((prev) => ({ ...prev, [app]: { url, label } }))
+            }
           />
         </aside>
       </main>

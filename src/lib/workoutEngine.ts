@@ -317,7 +317,7 @@ export function getWeeklyStats(profile: UserProfile, now = new Date()): {
 }
 
 export function parseCustomMediaUrl(rawUrl: string): {
-  app: 'youtube' | null;
+  app: 'ytmusic' | 'spotify' | null;
   embedUrl: string | null;
   label: string;
 } {
@@ -326,21 +326,21 @@ export function parseCustomMediaUrl(rawUrl: string): {
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.replace(/^www\./, '');
-    if (host === 'youtube.com' || host === 'm.youtube.com') {
+    if (host === 'music.youtube.com' || host === 'youtube.com' || host === 'm.youtube.com') {
       const v = parsed.searchParams.get('v');
       const list = parsed.searchParams.get('list');
       if (v) {
         return {
-          app: 'youtube',
+          app: 'ytmusic',
           embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?rel=0&modestbranding=1`,
-          label: 'Custom YouTube Video',
+          label: 'Custom YT Music Track',
         };
       }
       if (list) {
         return {
-          app: 'youtube',
+          app: 'ytmusic',
           embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(list)}`,
-          label: 'Custom YouTube Playlist',
+          label: 'Custom YT Music Playlist',
         };
       }
     }
@@ -348,9 +348,22 @@ export function parseCustomMediaUrl(rawUrl: string): {
       const id = parsed.pathname.slice(1).split('/')[0];
       if (id) {
         return {
-          app: 'youtube',
+          app: 'ytmusic',
           embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&modestbranding=1`,
-          label: 'Custom YouTube Video',
+          label: 'Custom YT Music Track',
+        };
+      }
+    }
+    if (host === 'open.spotify.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        ['playlist', 'album', 'track', 'episode', 'show'].includes(parts[0])
+      ) {
+        return {
+          app: 'spotify',
+          embedUrl: `https://open.spotify.com/embed/${parts[0]}/${parts[1]}?utm_source=generator&theme=0`,
+          label: `Custom Spotify ${parts[0]}`,
         };
       }
     }
