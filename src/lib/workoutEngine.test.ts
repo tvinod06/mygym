@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
 import {
   auditFullBodyMuscleCoverage,
+  buildDay6Queue,
   completeWorkoutDayForProfiles,
   estimateDayCalories,
   estimateExerciseCalories,
@@ -109,5 +110,21 @@ describe('workoutEngine', () => {
     const uri = getSpotifyRedirectUri();
     expect(uri).not.toContain('localhost');
     expect(uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+  });
+
+  it('orders missed workouts first on Day 6 followed by optional bonus workouts', () => {
+    const today = new Date('2026-12-14T18:00:00Z');
+    // Simulate completing Day 1 and logging a Rest day on Day 2
+    let profiles = completeWorkoutDayForProfiles(DEFAULT_PROFILES, FIVE_DAY_PROGRAM, 0, ['me'], today);
+    const tomorrow = new Date('2026-12-15T18:00:00Z');
+    profiles = logRestDayForProfiles(profiles, 'me', tomorrow);
+
+    const q = buildDay6Queue(FIVE_DAY_PROGRAM, profiles[0], [], tomorrow);
+    expect(q.missedCount).toBeGreaterThan(0);
+    expect(q.items[0].origin).toBe('missed');
+    expect(q.items[0].sourceDayNumber).toBe(2);
+    // Optional Day 6 items must appear AFTER all missed items
+    const firstOptionalIdx = q.items.findIndex((i) => i.origin === 'optional');
+    expect(firstOptionalIdx).toBe(q.missedCount);
   });
 });

@@ -3,6 +3,7 @@ import type {
   BodyMuscle,
   Equipment,
   EquipmentStation,
+  ExerciseCompletionLog,
   ExerciseItem,
   HistoryEntry,
   RollingDaySlot,
@@ -106,6 +107,113 @@ export function auditFullBodyMuscleCoverage(
   };
 }
 
+export interface Day6ExerciseEntry {
+  exercise: ExerciseItem;
+  origin: 'missed' | 'optional';
+  sourceDayNumber?: number;
+  sourceDayTitle?: string;
+}
+
+// Day 6 puts missed/skipped workouts from Days 1-5 in the last 7 days FIRST, followed by optional bonus training
+export function buildDay6Queue(
+  program: WorkoutDay[],
+  profile: UserProfile,
+  exerciseLogs: ExerciseCompletionLog[],
+  now = new Date(),
+): {
+  missedCount: number;
+  optionalCount: number;
+  items: Day6ExerciseEntry[];
+} {
+  const coreDays = program.filter((d) => !d.isOptional);
+  const bonusDay = program.find((d) => d.isOptional);
+
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - 6);
+  const cutoffISO = getTodayISO(cutoff);
+
+  const completedDayNumbers = new Set(
+    profile.history
+      .filter((h) => h.dateISO >= cutoffISO && h.type === 'completed')
+      .map((h) => h.dayNumber),
+  );
+  const restDayNumbers = new Set(
+    profile.history
+      .filter((h) => h.dateISO >= cutoffISO && h.type === 'rest')
+      .map((h) => h.dayNumber),
+  );
+  const completedExerciseIds = new Set(
+    exerciseLogs
+      .filter(
+        (l) =>
+          l.profileId === profile.id &&
+          l.dateISO >= cutoffISO &&
+          l.setsCompleted >= l.setsTotal,
+      )
+      .map((l) => l.exerciseId),
+  );
+
+  const missedItems: Day6ExerciseEntry[] = [];
+  const addedIds = new Set<string>();
+
+  const addMissedFromDay = (day: WorkoutDay, limit: number) => {
+    let taken = 0;
+    for (const ex of day.exercises) {
+      if (taken >= limit) break;
+      if (completedExerciseIds.has(ex.id) || addedIds.has(ex.id)) continue;
+      addedIds.add(ex.id);
+      missedItems.push({
+        exercise: ex,
+        origin: 'missed',
+        sourceDayNumber: day.dayNumber,
+        sourceDayTitle: day.shortTitle,
+      });
+      taken += 1;
+    }
+  };
+
+  // 1. Prioritize days explicitly logged as Rest/Skipped this week
+  for (const day of coreDays) {
+    if (restDayNumbers.has(day.dayNumber) && !completedDayNumbers.has(day.dayNumber)) {
+      addMissedFromDay(day, 2);
+    }
+  }
+
+  // 2. Include missed days when user has started the week (completed >= 1 day, but < 5 days)
+  if (completedDayNumbers.size > 0 && completedDayNumbers.size < coreDays.length) {
+    for (const day of coreDays) {
+      if (!completedDayNumbers.has(day.dayNumber) && !restDayNumbers.has(day.dayNumber)) {
+        addMissedFromDay(day, 2);
+      }
+    }
+  }
+
+  // 3. Include any individual exercises skipped inside partially-logged days via exerciseLogs
+  const loggedDaysThisWeek = new Set(
+    exerciseLogs
+      .filter((l) => l.profileId === profile.id && l.dateISO >= cutoffISO)
+      .map((l) => l.dayNumber),
+  );
+  for (const day of coreDays) {
+    if (loggedDaysThisWeek.has(day.dayNumber)) {
+      addMissedFromDay(day, 2);
+    }
+  }
+
+  const cappedMissed = missedItems.slice(0, 5);
+  const optionalItems: Day6ExerciseEntry[] = (bonusDay?.exercises ?? [])
+    .filter((ex) => !addedIds.has(ex.id))
+    .map((ex) => ({
+      exercise: ex,
+      origin: 'optional',
+    }));
+
+  return {
+    missedCount: cappedMissed.length,
+    optionalCount: optionalItems.length,
+    items: [...cappedMissed, ...optionalItems],
+  };
+}
 export function getTodayISO(now = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');

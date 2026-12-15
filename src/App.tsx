@@ -31,6 +31,7 @@ import {
   setHouseholdId as saveHouseholdId,
 } from './lib/storage';
 import {
+  buildDay6Queue,
   completeWorkoutDayForProfiles,
   estimateDayCalories,
   estimateExerciseCalories,
@@ -131,8 +132,22 @@ export function App() {
   } | null>(null);
 
   const activeDay = FIVE_DAY_PROGRAM[selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
+  const day6Queue = useMemo(
+    () => buildDay6Queue(FIVE_DAY_PROGRAM, activeProfile, exerciseLogs),
+    [activeProfile, exerciseLogs],
+  );
+  const activeDayExercises = useMemo(
+    () =>
+      activeDay.isOptional && day6Queue.items.length > 0
+        ? day6Queue.items.map((item) => item.exercise)
+        : activeDay.exercises,
+    [activeDay.exercises, activeDay.isOptional, day6Queue.items],
+  );
+  const activeDay6Entry = activeDay.isOptional
+    ? day6Queue.items[exerciseIdx % Math.max(1, day6Queue.items.length)]
+    : undefined;
   const activeExercise =
-    activeDay.exercises[exerciseIdx % activeDay.exercises.length] ?? activeDay.exercises[0];
+    activeDayExercises[exerciseIdx % activeDayExercises.length] ?? activeDay.exercises[0];
 
   const [demoLeft, setDemoLeft] = useState(initial.activeTraining.demoLeft);
   const [workElapsed, setWorkElapsed] = useState(initial.activeTraining.workElapsed ?? 0);
@@ -435,9 +450,9 @@ export function App() {
         voiceEnabled,
       );
     } else {
-      const len = activeDay.exercises.length;
+      const len = activeDayExercises.length;
       const nextIdx = (exerciseIdx + 1) % len;
-      const nextEx = activeDay.exercises[nextIdx];
+      const nextEx = activeDayExercises[nextIdx];
       setExerciseIdx(nextIdx);
       setCurrentSet(1);
       setDemoLeft(nextEx.demoSeconds);
@@ -450,7 +465,7 @@ export function App() {
       speakCoach(`All sets done! Next workout: ${nextEx.name}.`, voiceEnabled);
     }
   }, [
-    activeDay.exercises,
+    activeDayExercises,
     activeExercise.setsCount,
     currentSet,
     exerciseIdx,
@@ -504,7 +519,11 @@ export function App() {
 
   const selectDay = (programIdx: number) => {
     const targetDay = FIVE_DAY_PROGRAM[programIdx] ?? FIVE_DAY_PROGRAM[0];
-    const firstEx = targetDay.exercises[0];
+    const targetExercises =
+      targetDay.isOptional && day6Queue.items.length > 0
+        ? day6Queue.items.map((i) => i.exercise)
+        : targetDay.exercises;
+    const firstEx = targetExercises[0];
     setSelectedProgramIndex(programIdx);
     setExerciseIdx(0);
     setCurrentSet(1);
@@ -514,9 +533,9 @@ export function App() {
   };
 
   const stepExercise = (delta: number) => {
-    const len = activeDay.exercises.length;
+    const len = activeDayExercises.length;
     const nextIdx = (exerciseIdx + delta + len) % len;
-    const nextEx = activeDay.exercises[nextIdx];
+    const nextEx = activeDayExercises[nextIdx];
     setExerciseIdx(nextIdx);
     setCurrentSet(1);
 
@@ -615,8 +634,8 @@ export function App() {
         );
         doneIdsForActive.add(activeExercise.id);
 
-        const allDoneToday = activeDay.exercises.every((ex) => doneIdsForActive.has(ex.id));
-        if (allDoneToday || exerciseIdx === activeDay.exercises.length - 1) {
+        const allDoneToday = activeDayExercises.every((ex) => doneIdsForActive.has(ex.id));
+        if (allDoneToday || exerciseIdx === activeDayExercises.length - 1) {
           const updated = completeWorkoutDayForProfiles(
             profiles,
             FIVE_DAY_PROGRAM,
@@ -634,7 +653,7 @@ export function App() {
             dayNumber: activeDay.dayNumber,
             dayTitle: activeDay.shortTitle,
             doneCount: doneIdsForActive.size,
-            totalCount: activeDay.exercises.length,
+            totalCount: activeDayExercises.length,
             calories: dayCals,
           });
           setFeedbackModalOpen(true);
@@ -643,6 +662,7 @@ export function App() {
     },
     [
       activeDay,
+      activeDayExercises,
       activeExercise,
       activeProfile,
       exerciseIdx,
@@ -712,9 +732,9 @@ export function App() {
       } else {
         playTone('complete', soundEnabled);
         speakCoach(`${activeExercise.name} marked done!`, voiceEnabled);
-        const len = activeDay.exercises.length;
+        const len = activeDayExercises.length;
         if (exerciseIdx + 1 < len) {
-          const nextEx = activeDay.exercises[exerciseIdx + 1];
+          const nextEx = activeDayExercises[exerciseIdx + 1];
           setExerciseIdx(exerciseIdx + 1);
           setCurrentSet(1);
           syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
@@ -723,7 +743,7 @@ export function App() {
       setPendingRestAfterWeightLog(false);
     },
     [
-      activeDay.exercises,
+      activeDayExercises,
       activeExercise.name,
       activeExercise.setsCount,
       exerciseIdx,
@@ -1040,7 +1060,7 @@ export function App() {
     [activeProfile.id, exerciseLogs, todayISO],
   );
   const activeExerciseDoneToday = completedTodayIds.has(activeExercise.id);
-  const todayDoneCount = activeDay.exercises.filter((ex) => completedTodayIds.has(ex.id)).length;
+  const todayDoneCount = activeDayExercises.filter((ex) => completedTodayIds.has(ex.id)).length;
 
   const getLastWeightUsed = (profileId: string): string | undefined =>
     exerciseLogs.find(
@@ -1217,9 +1237,20 @@ export function App() {
               <div className="exercise-heading">
                 <div className="exercise-kicker">
                   <span>
-                    Workout {exerciseIdx + 1} of {activeDay.exercises.length} · Set {currentSet} of{' '}
+                    Workout {exerciseIdx + 1} of {activeDayExercises.length} · Set {currentSet} of{' '}
                     {activeExercise.setsCount} · {activeExercise.repsLabel}
                   </span>
+                  {activeDay6Entry && (
+                    <span
+                      className={
+                        activeDay6Entry.origin === 'missed' ? 'catchup-tag' : 'optional-tag'
+                      }
+                    >
+                      {activeDay6Entry.origin === 'missed'
+                        ? `Catch-Up · Missed Day ${activeDay6Entry.sourceDayNumber}`
+                        : 'Optional Bonus'}
+                    </span>
+                  )}
                   <span className="equipment-tag">{equipTagText}</span>
                   <span className="calorie-tag">~{activeExerciseCalories} kcal</span>
                   {activeExercise.targetMuscles.map((m, idx) => (
@@ -1594,12 +1625,20 @@ export function App() {
                     </span>
                   </div>
                   <div className="day-focus">
-                    {slot.isTodayLoggedRest ? 'Rest Logged' : slot.day.shortTitle}
+                    {slot.isTodayLoggedRest
+                      ? 'Rest Logged'
+                      : slot.day.isOptional
+                        ? day6Queue.missedCount > 0
+                          ? 'Missed + Bonus'
+                          : 'Bonus HIIT & Sculpt'
+                        : slot.day.shortTitle}
                   </div>
                   <div className="day-equip">
                     {slot.isTodayLoggedRest
                       ? 'Sequence preserved'
-                      : `~${estimateDayCalories(slot.day, activeProfile.currentWeightKg, activeProfile.id)} kcal · ${slot.day.equipSummary}`}
+                      : slot.day.isOptional
+                        ? `${day6Queue.missedCount} missed · ${day6Queue.optionalCount} bonus`
+                        : `~${estimateDayCalories(slot.day, activeProfile.currentWeightKg, activeProfile.id)} kcal · ${slot.day.equipSummary}`}
                   </div>
                 </button>
               );
@@ -1618,7 +1657,7 @@ export function App() {
                   : `${activeProfile.name} · ${activeProfile.goalTitle}`}
               </span>
               <span className="panel-meta">
-                {todayDoneCount}/{activeDay.exercises.length} done · ~{activeDayCalories} kcal
+                {todayDoneCount}/{activeDayExercises.length} done · ~{activeDayCalories} kcal
               </span>
             </div>
 
