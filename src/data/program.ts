@@ -101,7 +101,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Pull shoulder blades back and down onto the YOLEO flat bench pad.',
           'Lower bar cleanly to mid-chest with elbows at 45 degrees.',
         ],
-        youtubeFormVideoId: 'rT7DgCr-3pg',
+        youtubeFormVideoId: 'SCVCLChPQFY',
         partnerA: {
           exerciseName: 'Barbell Bench Press',
           equipment: ['barbell', 'bench'],
@@ -112,7 +112,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65 lb (Bar + 2×20 + 2×10)',
           met: 5.5,
           pattern: 'bench_press',
-          youtubeVideoId: 'rT7DgCr-3pg',
+          youtubeVideoId: 'SCVCLChPQFY',
         },
         partnerB: {
           exerciseName: 'Dumbbell Floor Chest Press',
@@ -124,7 +124,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '15 lb/hand (2×10 + 4×5)',
           met: 5,
           pattern: 'bench_press',
-          youtubeVideoId: '8iPEnn-ltC8',
+          youtubeVideoId: '2c-vhDAoRUQ',
         },
       },
       {
@@ -147,7 +147,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Brace ribs down; press barbell straight overhead without leaning back.',
           'For lateral raises, lift with soft elbows to shoulder height.',
         ],
-        youtubeFormVideoId: 'qEwKCR5JCog',
+        youtubeFormVideoId: '5yWaNOvgFCM',
         partnerA: {
           exerciseName: 'Barbell Overhead Press',
           equipment: ['barbell'],
@@ -158,7 +158,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '45–55 lb (Bar + 2×20)',
           met: 5.2,
           pattern: 'overhead_press',
-          youtubeVideoId: 'qEwKCR5JCog',
+          youtubeVideoId: '5yWaNOvgFCM',
         },
         partnerB: {
           exerciseName: 'Standing Dumbbell Lateral Raise',
@@ -170,7 +170,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '5–10 lb/hand (4×5)',
           met: 4.5,
           pattern: 'fly',
-          youtubeVideoId: 'Y29xKcze8Ik',
+          youtubeVideoId: 'k5wEfxP0ubY',
         },
       },
       {
@@ -193,7 +193,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep upper arms pinned vertically; bend strictly at the elbows.',
           'Control the stretch behind your forehead or head before extending.',
         ],
-        youtubeFormVideoId: 'd_KZxkY_0cM',
+        youtubeFormVideoId: 'pqWFUww6sNk',
         partnerA: {
           exerciseName: 'Barbell Skull Crushers (Bench)',
           equipment: ['barbell', 'bench'],
@@ -204,7 +204,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '35 lb (Bar + 2×10 + 2×5)',
           met: 4.5,
           pattern: 'bench_press',
-          youtubeVideoId: 'd_KZxkY_0cM',
+          youtubeVideoId: 'pqWFUww6sNk',
         },
         partnerB: {
           exerciseName: 'Standing DB Overhead Triceps Ext.',
@@ -216,7 +216,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20 lb 1 DB (2×10)',
           met: 4.2,
           pattern: 'overhead_press',
-          youtubeVideoId: 'YbX7Wd8jQ-Q',
+          youtubeVideoId: 'EskVzOjgDlA',
         },
       },
       {
@@ -239,7 +239,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Lock ankles under the YOLEO decline rollers; curl ribs toward hips.',
           'Rotate from the ribcage during Russian twists without rounding lower back.',
         ],
-        youtubeFormVideoId: 'UMGJdb2W4E4',
+        youtubeFormVideoId: 'VIZX2Ru9qU8',
         partnerA: {
           exerciseName: 'YOLEO Decline Sit-Up & Twist',
           equipment: ['bench'],
@@ -250,7 +250,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight (+5 lb optional)',
           met: 4.5,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'UMGJdb2W4E4',
+          youtubeVideoId: 'VIZX2Ru9qU8',
         },
         partnerB: {
           exerciseName: 'Mat Russian Twist w/ Dumbbell',
@@ -411,7 +411,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10–15 lb/hand (2×10 + 4×5)',
           met: 5.5,
           pattern: 'lunge',
-          youtubeVideoId: 'dQqApCGd5Ss',
+          youtubeVideoId: 'DlhojghkaQ0',
         },
       },
       {
@@ -434,7 +434,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Soft knee bend; push hips straight back toward the wall behind you.',
           'Brush weight close along thighs; snap hips forward cleanly.',
         ],
-        youtubeFormVideoId: 'JCXUYuzwNrM',
+        youtubeFormVideoId: '_Y0ExjMcT6Q',
         partnerA: {
           exerciseName: 'Barbell Romanian Deadlift',
           equipment: ['barbell'],
@@ -445,7 +445,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65 lb (Bar + 2×20 + 2×10)',
           met: 6,
           pattern: 'deadlift',
-          youtubeVideoId: 'JCXUYuzwNrM',
+          youtubeVideoId: '_Y0ExjMcT6Q',
         },
         partnerB: {
           exerciseName: 'Dumbbell Sumo Squat & Hinge',
@@ -457,7 +457,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '25–30 lb 1 DB (2×10 + 2×5)',
           met: 5.5,
           pattern: 'squat',
-          youtubeVideoId: 'ultWZbUMPL8',
+          youtubeVideoId: 'FZMyLHr00Y4',
         },
       },
       {
@@ -480,7 +480,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Pause 1 second in the stretched bottom position, then drive high onto big toes.',
           'Squeeze calves hard at the top without bouncing.',
         ],
-        youtubeFormVideoId: 'gwLzBJYoWlI',
+        youtubeFormVideoId: '2oQqlEVOq-4',
         partnerA: {
           exerciseName: 'Standing Barbell Calf Raise',
           equipment: ['barbell'],
@@ -491,7 +491,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '45–65 lb (Bar + 2×20)',
           met: 4.2,
           pattern: 'lunge',
-          youtubeVideoId: 'gwLzBJYoWlI',
+          youtubeVideoId: '2oQqlEVOq-4',
         },
         partnerB: {
           exerciseName: 'Single-Leg Dumbbell Calf Raise',
@@ -503,7 +503,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20 lb 1 DB (2×10)',
           met: 4.2,
           pattern: 'lunge',
-          youtubeVideoId: '-M4-G8p8fmc',
+          youtubeVideoId: '2oQqlEVOq-4',
         },
       },
       {
@@ -526,7 +526,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Push pace on work bell; recover smoothly during relax timer.',
           'Stay light on mid-foot with quick cadence.',
         ],
-        youtubeFormVideoId: 'Ii71nAaRc_8',
+        youtubeFormVideoId: 'u3wKkZjE8QM',
         partnerA: {
           exerciseName: 'Treadmill Hill Power Climb',
           equipment: ['treadmill'],
@@ -537,7 +537,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10% Incline · 3.5 mph',
           met: 8.2,
           pattern: 'treadmill',
-          youtubeVideoId: 'Ii71nAaRc_8',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
         partnerB: {
           exerciseName: 'Dumbbell Thrusters',
@@ -549,7 +549,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10 lb/hand (4×5)',
           met: 8,
           pattern: 'thruster',
-          youtubeVideoId: 'RMdOaxQF-CY',
+          youtubeVideoId: 'u3wKkZjE8QM',
         },
       },
     ],
@@ -583,7 +583,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Hinge torso to 45° with flat neutral spine.',
           'Pull elbows toward back pockets; pause briefly at torso.',
         ],
-        youtubeFormVideoId: 'FWJR5Ve8bnQ',
+        youtubeFormVideoId: 'lF8CK0aA8YI',
         partnerA: {
           exerciseName: 'Barbell Bent-Over Row',
           equipment: ['barbell'],
@@ -594,7 +594,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65 lb (Bar + 2×20 + 2×10)',
           met: 5.8,
           pattern: 'bent_row',
-          youtubeVideoId: 'FWJR5Ve8bnQ',
+          youtubeVideoId: 'lF8CK0aA8YI',
         },
         partnerB: {
           exerciseName: 'Standing Dumbbell Bent-Over Row',
@@ -606,7 +606,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10–15 lb/hand (2×10 + 4×5)',
           met: 5.4,
           pattern: 'bent_row',
-          youtubeVideoId: 'FWJR5Ve8bnQ',
+          youtubeVideoId: 't7VDDNKBNx8',
         },
       },
       {
@@ -652,7 +652,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '5–10 lb/hand (4×5)',
           met: 4.5,
           pattern: 'fly',
-          youtubeVideoId: 'EA7u4Q_8HQ0',
+          youtubeVideoId: 'JWlfHvU7hiY',
         },
       },
       {
@@ -675,7 +675,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Anchor armpits comfortably over the YOLEO Preacher Curl pad.',
           'Lower under 3-second control; hammer curls hit biceps + forearms.',
         ],
-        youtubeFormVideoId: 'BPmUhDtdQfw',
+        youtubeFormVideoId: 'wyU4gwpOO3k',
         partnerA: {
           exerciseName: 'YOLEO Preacher Curl (Barbell)',
           equipment: ['barbell', 'bench'],
@@ -686,7 +686,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '35 lb (Bar + 2×10 + 2×5)',
           met: 4.5,
           pattern: 'curl',
-          youtubeVideoId: 'BPmUhDtdQfw',
+          youtubeVideoId: 'wyU4gwpOO3k',
         },
         partnerB: {
           exerciseName: 'Standing Dumbbell Hammer Curl',
@@ -698,7 +698,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10–15 lb/hand (2×10 + 2×5)',
           met: 4.5,
           pattern: 'curl',
-          youtubeVideoId: 'kwG2ipFRgfo',
+          youtubeVideoId: 'IZRUu5EYGwc',
         },
       },
       {
@@ -721,7 +721,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Grip dumbbells tightly with shoulders packed down and tall spine.',
           'Partner holds steady Zone 2 incline stride on treadmill.',
         ],
-        youtubeFormVideoId: '9ccVxEvWtpA',
+        youtubeFormVideoId: '5whPRPdrEiY',
         partnerA: {
           exerciseName: 'Dumbbell Farmers Carry',
           equipment: ['dumbbells'],
@@ -732,7 +732,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '25–30 lb/hand (2×20 + 2×10)',
           met: 5.8,
           pattern: 'lunge',
-          youtubeVideoId: '9ccVxEvWtpA',
+          youtubeVideoId: '5whPRPdrEiY',
         },
         partnerB: {
           exerciseName: 'Treadmill 7% Incline Stride',
@@ -744,7 +744,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '7% Incline · 3.3 mph',
           met: 6.8,
           pattern: 'treadmill',
-          youtubeVideoId: '9ccVxEvWtpA',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
       },
     ],
@@ -778,7 +778,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Drive knees rhythmically during the 45-second push.',
           'Control breathing immediately during the 45-second relax timer.',
         ],
-        youtubeFormVideoId: 'k4z-FqewjDU',
+        youtubeFormVideoId: '9R-3UT1Vd9o',
         partnerA: {
           exerciseName: 'Treadmill 8% Incline Sprint',
           equipment: ['treadmill'],
@@ -789,7 +789,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '8% Incline · Sprint Pace',
           met: 9.5,
           pattern: 'treadmill',
-          youtubeVideoId: 'k4z-FqewjDU',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
         partnerB: {
           exerciseName: 'Dumbbell Thrusters',
@@ -801,7 +801,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10 lb/hand (4×5)',
           met: 8.5,
           pattern: 'thruster',
-          youtubeVideoId: 'RMdOaxQF-CY',
+          youtubeVideoId: 'u3wKkZjE8QM',
         },
       },
       {
@@ -824,7 +824,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep lower back pressed against bench on leg raises.',
           'Rotate smoothly from torso on oblique twists.',
         ],
-        youtubeFormVideoId: 'UMGJdb2W4E4',
+        youtubeFormVideoId: 'VIZX2Ru9qU8',
         partnerA: {
           exerciseName: 'YOLEO Decline Bench Leg Raises',
           equipment: ['bench'],
@@ -835,7 +835,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight',
           met: 4.8,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'UMGJdb2W4E4',
+          youtubeVideoId: 'VIZX2Ru9qU8',
         },
         partnerB: {
           exerciseName: 'Dumbbell Russian Twists',
@@ -870,7 +870,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Plant entire foot on bench; drive through heel without pushing off trail toe.',
           'Partner holds strong treadmill power incline stride.',
         ],
-        youtubeFormVideoId: 'dQqApCGd5Ss',
+        youtubeFormVideoId: 'h7Gx1j4A8fA',
         partnerA: {
           exerciseName: 'YOLEO Bench Dumbbell Step-Ups',
           equipment: ['bench', 'dumbbells'],
@@ -881,7 +881,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10 lb/hand (4×5)',
           met: 6.5,
           pattern: 'lunge',
-          youtubeVideoId: 'dQqApCGd5Ss',
+          youtubeVideoId: 'h7Gx1j4A8fA',
         },
         partnerB: {
           exerciseName: 'Treadmill Incline Power Walk',
@@ -893,7 +893,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '8% Incline · 3.4 mph',
           met: 7.2,
           pattern: 'treadmill',
-          youtubeVideoId: 'Ii71nAaRc_8',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
       },
       {
@@ -916,7 +916,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Partner B takes the treadmill while Partner A runs barbell conditioning.',
           'Focus on steady rhythmic breathing throughout.',
         ],
-        youtubeFormVideoId: 'k4z-FqewjDU',
+        youtubeFormVideoId: '0aP3tgKZcHQ',
         partnerA: {
           exerciseName: 'Barbell Hang Clean & Press',
           equipment: ['barbell'],
@@ -927,7 +927,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '35 lb (Bar + 2×10 + 2×5)',
           met: 7.5,
           pattern: 'overhead_press',
-          youtubeVideoId: 'qEwKCR5JCog',
+          youtubeVideoId: '0aP3tgKZcHQ',
         },
         partnerB: {
           exerciseName: 'Treadmill Tempo Jog',
@@ -939,7 +939,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '4% Incline · 4.8–5.5 mph',
           met: 8.5,
           pattern: 'treadmill',
-          youtubeVideoId: 'k4z-FqewjDU',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
       },
     ],
@@ -973,7 +973,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Bar over mid-foot; pull slack out of the bar before lifting.',
           'Push floor away with legs while keeping lats packed.',
         ],
-        youtubeFormVideoId: 'op9kVnSso6Q',
+        youtubeFormVideoId: '1ZXobu7JvvE',
         partnerA: {
           exerciseName: 'Barbell Deadlift',
           equipment: ['barbell'],
@@ -984,7 +984,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65–85 lb (Bar + 2×20 + 2×10)',
           met: 6.5,
           pattern: 'deadlift',
-          youtubeVideoId: 'op9kVnSso6Q',
+          youtubeVideoId: '1ZXobu7JvvE',
         },
         partnerB: {
           exerciseName: 'Dumbbell Romanian Deadlift',
@@ -996,7 +996,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10–15 lb/hand (2×10 + 4×5)',
           met: 5.8,
           pattern: 'deadlift',
-          youtubeVideoId: 'JCXUYuzwNrM',
+          youtubeVideoId: '_Y0ExjMcT6Q',
         },
       },
       {
@@ -1019,7 +1019,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Lie prone on YOLEO flat bench; hook heels under leg developer roller.',
           'Curl smoothly toward glutes without lifting hips off pad.',
         ],
-        youtubeFormVideoId: 'LM8XHLYJoYs',
+        youtubeFormVideoId: 'dZ-ScqoKicw',
         partnerA: {
           exerciseName: 'YOLEO Prone Bench Leg Curl',
           equipment: ['bench'],
@@ -1030,7 +1030,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20–30 lb (1×20 on Leg Arm)',
           met: 4.8,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'LM8XHLYJoYs',
+          youtubeVideoId: 'dZ-ScqoKicw',
         },
         partnerB: {
           exerciseName: 'Dumbbell Glute Bridge',
@@ -1042,7 +1042,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '25–30 lb 1 DB on Hips',
           met: 5.2,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'LM8XHLYJoYs',
+          youtubeVideoId: 'mU767t4EjRw',
         },
       },
       {
@@ -1065,7 +1065,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Set YOLEO bench to 30° incline; press smoothly over upper chest.',
           'Keep core tight and feet planted.',
         ],
-        youtubeFormVideoId: '8iPEnn-ltC8',
+        youtubeFormVideoId: '0fCvKpeFwFY',
         partnerA: {
           exerciseName: 'YOLEO Incline Dumbbell Press',
           equipment: ['dumbbells', 'bench'],
@@ -1076,7 +1076,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '15–20 lb/hand (2×10 + 4×5)',
           met: 5.5,
           pattern: 'bench_press',
-          youtubeVideoId: '8iPEnn-ltC8',
+          youtubeVideoId: '0fCvKpeFwFY',
         },
         partnerB: {
           exerciseName: 'Treadmill 6% Brisk Stride',
@@ -1088,7 +1088,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '6% Incline · 3.4 mph',
           met: 6.8,
           pattern: 'treadmill',
-          youtubeVideoId: 'NAsObfFJXvE',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
       },
       {
@@ -1111,7 +1111,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Upper back anchored on YOLEO bench; drive through heels for full glute lockout.',
           'Keep chin tucked and ribs stacked over pelvis.',
         ],
-        youtubeFormVideoId: 'LM8XHLYJoYs',
+        youtubeFormVideoId: '0DFYA-HysRE',
         partnerA: {
           exerciseName: 'Barbell Bench Hip Thrust',
           equipment: ['barbell', 'bench'],
@@ -1122,7 +1122,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65 lb (Bar + 2×20 + 2×10)',
           met: 5.8,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'LM8XHLYJoYs',
+          youtubeVideoId: '0DFYA-HysRE',
         },
         partnerB: {
           exerciseName: 'Dumbbell Goblet Squat Pulse',
@@ -1169,7 +1169,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep pace brisk and controlled; swap treadmill & dumbbell stations if desired.',
           'Smooth transitions with zero rushing.',
         ],
-        youtubeFormVideoId: 'k4z-FqewjDU',
+        youtubeFormVideoId: 'u3wKkZjE8QM',
         partnerA: {
           exerciseName: 'Treadmill 6–10% Incline Intervals',
           equipment: ['treadmill'],
@@ -1180,7 +1180,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '6–10% Incline · Fast Pace',
           met: 9,
           pattern: 'treadmill',
-          youtubeVideoId: 'k4z-FqewjDU',
+          youtubeVideoId: '9R-3UT1Vd9o',
         },
         partnerB: {
           exerciseName: 'DB Row + Squat + Press Complex',
@@ -1192,7 +1192,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10 lb/hand (4×5)',
           met: 8.2,
           pattern: 'thruster',
-          youtubeVideoId: 'RMdOaxQF-CY',
+          youtubeVideoId: 'u3wKkZjE8QM',
         },
       },
       {
@@ -1215,7 +1215,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Strict full range of motion on the YOLEO Preacher Pad.',
           'Keep elbows soft and controlled on lateral raises.',
         ],
-        youtubeFormVideoId: 'BPmUhDtdQfw',
+        youtubeFormVideoId: 'wyU4gwpOO3k',
         partnerA: {
           exerciseName: 'YOLEO Preacher Curl + Skull Crusher',
           equipment: ['barbell', 'bench'],
@@ -1226,7 +1226,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '35 lb (Bar + 2×10 + 2×5)',
           met: 4.8,
           pattern: 'curl',
-          youtubeVideoId: 'BPmUhDtdQfw',
+          youtubeVideoId: 'pqWFUww6sNk',
         },
         partnerB: {
           exerciseName: 'DB Lateral Raise + Triceps Ext.',
@@ -1238,7 +1238,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '5–10 lb/hand (4×5)',
           met: 4.6,
           pattern: 'fly',
-          youtubeVideoId: 'Y29xKcze8Ik',
+          youtubeVideoId: 'k5wEfxP0ubY',
         },
       },
       {
@@ -1260,7 +1260,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         cues: [
           'Finish strong with controlled decline ab reps and relaxed nasal breathing on treadmill.',
         ],
-        youtubeFormVideoId: 'UMGJdb2W4E4',
+        youtubeFormVideoId: 'VIZX2Ru9qU8',
         partnerA: {
           exerciseName: 'YOLEO Decline Sit-Up & Leg Raise',
           equipment: ['bench'],
@@ -1271,7 +1271,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight',
           met: 4.5,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'UMGJdb2W4E4',
+          youtubeVideoId: 'VIZX2Ru9qU8',
         },
         partnerB: {
           exerciseName: 'Treadmill 5% Cool-Down Walk',
