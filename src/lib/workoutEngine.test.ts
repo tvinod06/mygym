@@ -62,7 +62,7 @@ describe('workoutEngine', () => {
     expect(updated[1].programCursor).toBe(0);
   });
 
-  it('supports independent per-person calendar day toggles and custom YT Music / Spotify URLs', () => {
+  it('supports independent per-person calendar day toggles and custom Spotify URLs', () => {
     const afterCalendar = setCalendarDayStatus(
       DEFAULT_PROFILES,
       'wife',
@@ -78,13 +78,12 @@ describe('workoutEngine', () => {
     const stats = getWeeklyStats(afterCalendar[1], new Date('2026-12-14T18:00:00Z'));
     expect(stats.workoutsLast7Days).toBe(1);
 
-    const ytm = parseCustomMediaUrl('https://music.youtube.com/watch?v=4xDzrJKXOOY');
-    expect(ytm.app).toBe('ytmusic');
-    expect(ytm.embedUrl).toContain('youtube-nocookie.com/embed/4xDzrJKXOOY');
-
     const sp = parseCustomMediaUrl('https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP');
     expect(sp.app).toBe('spotify');
     expect(sp.embedUrl).toContain('open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP');
+
+    const invalid = parseCustomMediaUrl('https://music.youtube.com/watch?v=4xDzrJKXOOY');
+    expect(invalid.app).toBeNull();
   });
 
   it('estimates MET calories per exercise and day and tracks weekly weight check-ins', () => {

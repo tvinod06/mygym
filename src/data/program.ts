@@ -1216,34 +1216,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
 ];
 
 export const MEDIA_PRESETS = {
-  ytmusic: {
-    label: 'YT Music',
-    comingSoon: false,
-    title: 'High-Energy Workout Synthwave Radio',
-    sub: 'YouTube Music · Inline Stream · Sign in via Open YT Music',
-    thumb: '/images/juice-4.jpg',
-    embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?rel=0&modestbranding=1',
-    launchUrl: 'https://music.youtube.com',
-    queue: [
-      {
-        title: 'Workout Synthwave Beats Radio',
-        sub: 'YT Music · Inline Audio/Video',
-        embedUrl: 'https://www.youtube-nocookie.com/embed/4xDzrJKXOOY?rel=0&modestbranding=1',
-        thumb: '/images/juice-4.jpg',
-      },
-      {
-        title: 'Lofi Focus & Cool-Down Radio',
-        sub: 'YT Music · Steady Recovery',
-        embedUrl: 'https://www.youtube-nocookie.com/embed/jfKfPfyJRdk?rel=0&modestbranding=1',
-        thumb: '/images/juice-1.jpg',
-      },
-    ],
-  },
   spotify: {
     label: 'Spotify',
-    comingSoon: false,
     title: 'Beast Mode · Heavy Lifting Mix',
-    sub: 'Spotify · Inline Player · Log in via Open Spotify for full tracks',
+    sub: 'Spotify · Inline Player & Connect',
     thumb: '/images/juice-2.jpg',
     embedUrl:
       'https://open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP?utm_source=generator&theme=0',
@@ -1264,25 +1240,5 @@ export const MEDIA_PRESETS = {
         thumb: '/images/juice-4.jpg',
       },
     ],
-  },
-  youtube: {
-    label: 'YouTube',
-    comingSoon: true,
-    title: 'YouTube Video — Coming Soon',
-    sub: 'Coming Soon · Use YT Music or Spotify tabs for inline audio now',
-    thumb: '/images/juice-1.jpg',
-    embedUrl: '',
-    launchUrl: '',
-    queue: [],
-  },
-  netflix: {
-    label: 'Netflix',
-    comingSoon: true,
-    title: 'Netflix — Coming Soon',
-    sub: 'Coming Soon · Direct TV app integration planned',
-    thumb: '/images/juice-5.jpg',
-    embedUrl: '',
-    launchUrl: '',
-    queue: [],
   },
 };

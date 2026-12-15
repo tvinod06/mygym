@@ -416,7 +416,7 @@ export function getWeeklyStats(profile: UserProfile, now = new Date()): {
 }
 
 export function parseCustomMediaUrl(rawUrl: string): {
-  app: 'ytmusic' | 'spotify' | null;
+  app: 'spotify' | null;
   embedUrl: string | null;
   label: string;
 } {
@@ -425,34 +425,6 @@ export function parseCustomMediaUrl(rawUrl: string): {
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.replace(/^www\./, '');
-    if (host === 'music.youtube.com' || host === 'youtube.com' || host === 'm.youtube.com') {
-      const v = parsed.searchParams.get('v');
-      const list = parsed.searchParams.get('list');
-      if (v) {
-        return {
-          app: 'ytmusic',
-          embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?rel=0&modestbranding=1`,
-          label: 'Custom YT Music Track',
-        };
-      }
-      if (list) {
-        return {
-          app: 'ytmusic',
-          embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(list)}`,
-          label: 'Custom YT Music Playlist',
-        };
-      }
-    }
-    if (host === 'youtu.be') {
-      const id = parsed.pathname.slice(1).split('/')[0];
-      if (id) {
-        return {
-          app: 'ytmusic',
-          embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0&modestbranding=1`,
-          label: 'Custom YT Music Track',
-        };
-      }
-    }
     if (host === 'open.spotify.com') {
       const parts = parsed.pathname.split('/').filter(Boolean);
       if (

@@ -21,7 +21,7 @@ export interface HouseholdCloudPayload {
   profiles: Array<Record<string, unknown>>;
   activeProfileId: string;
   sessionMode: 'together' | 'solo';
-  activeMediaApp: 'ytmusic' | 'spotify' | 'youtube' | 'netflix';
+  activeMediaApp: 'spotify';
   soundEnabled: boolean;
   voiceEnabled: boolean;
   oledShiftEnabled: boolean;
@@ -205,12 +205,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
       profiles,
       activeProfileId: metaRow.active_profile_id,
       sessionMode: metaRow.session_mode === 'solo' ? 'solo' : 'together',
-      activeMediaApp:
-        metaRow.active_media_app === 'spotify' ||
-        metaRow.active_media_app === 'youtube' ||
-        metaRow.active_media_app === 'netflix'
-          ? metaRow.active_media_app
-          : 'ytmusic',
+      activeMediaApp: 'spotify',
       soundEnabled: metaRow.sound_enabled === 1,
       voiceEnabled: metaRow.voice_enabled === 1,
       oledShiftEnabled: metaRow.oled_shift_enabled === 1,

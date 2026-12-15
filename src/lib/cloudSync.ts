@@ -19,7 +19,7 @@ export interface ActiveTrainingCheckpoint {
 
 export interface SavedMediaPlaylist {
   id: string;
-  app: 'ytmusic' | 'spotify';
+  app: 'spotify';
   title: string;
   sub: string;
   embedUrl: string;
@@ -40,7 +40,7 @@ export interface SpotifyAccountState {
 }
 
 export interface MediaConfigState {
-  customMusicEmbeds: Partial<Record<'ytmusic' | 'spotify', { url: string; label: string }>>;
+  customMusicEmbeds: Partial<Record<'spotify', { url: string; label: string }>>;
   savedLibrary: SavedMediaPlaylist[];
   spotify?: SpotifyAccountState;
 }

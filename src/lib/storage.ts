@@ -45,7 +45,7 @@ export function createDefaultState(): HouseholdCloudState {
     profiles: DEFAULT_PROFILES,
     activeProfileId: DEFAULT_PROFILES[0].id,
     sessionMode: 'together',
-    activeMediaApp: 'ytmusic',
+    activeMediaApp: 'spotify',
     soundEnabled: true,
     voiceEnabled: true,
     oledShiftEnabled: true,
@@ -67,6 +67,7 @@ export function loadPersistedState(): HouseholdCloudState {
         return {
           ...createDefaultState(),
           ...parsed,
+          activeMediaApp: 'spotify',
           activeTraining: {
             ...createDefaultCheckpoint(),
             ...(parsed.activeTraining ?? {}),
