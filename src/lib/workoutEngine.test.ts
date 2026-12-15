@@ -104,4 +104,11 @@ describe('workoutEngine', () => {
     expect(isWeeklyWeightCheckinDue(afterCheckin[0], week2).due).toBe(true);
     expect(isWeeklyWeightCheckinDue(afterCheckin[1], week2).due).toBe(false);
   });
+
+  it('uses compliant 127.0.0.1 loopback redirect URI (never localhost) for Spotify PKCE', async () => {
+    const { getSpotifyRedirectUri } = await import('./spotifyAuth');
+    const uri = getSpotifyRedirectUri();
+    expect(uri).not.toContain('localhost');
+    expect(uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+  });
 });

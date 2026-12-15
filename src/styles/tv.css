@@ -1251,6 +1251,27 @@ input {
   gap: 8px;
 }
 
+.spotify-redirect-code {
+  display: block;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  font-size: 11px;
+  color: var(--accent-gold);
+  word-break: break-all;
+}
+
+.spotify-brand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-pill);
+  flex-shrink: 0;
+}
+
 .cloud-sync-pill {
   padding: 4px 9px;
   border-radius: var(--radius-pill);

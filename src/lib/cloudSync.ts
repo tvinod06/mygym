@@ -29,11 +29,14 @@ export interface SavedMediaPlaylist {
 
 export interface SpotifyAccountState {
   clientId?: string;
+  accountId?: string;
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: number;
   displayName?: string;
   playlists?: SavedMediaPlaylist[];
+  playlistsCachedAt?: number;
+  quotaExceeded?: boolean;
 }
 
 export interface MediaConfigState {
