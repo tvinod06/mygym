@@ -9,6 +9,7 @@ import type {
   UserProfile,
   WeightLogEntry,
   WorkoutDay,
+  WorkoutFeeling,
 } from '../types/gym';
 
 // YOLEO 6-in-1 Weight Bench has the barbell stand, preacher pad, and leg developer attached on one frame
@@ -209,6 +210,7 @@ export function completeWorkoutDayForProfiles(
   dayIndex: number,
   targetIds: string[],
   now = new Date(),
+  feedback?: { feeling?: WorkoutFeeling; note?: string },
 ): UserProfile[] {
   const dateISO = getTodayISO(now);
   const completedDay = program[dayIndex] ?? program[0];
@@ -219,20 +221,28 @@ export function completeWorkoutDayForProfiles(
     if (!targetSet.has(profile.id)) {
       return profile;
     }
+    const existingToday = profile.history.find(
+      (h) => h.dateISO === dateISO && h.type === 'completed' && h.dayNumber === completedDay.dayNumber,
+    );
     const filteredHistory = profile.history.filter((h) => h.dateISO !== dateISO);
     const caloriesBurned = estimateDayCalories(completedDay, profile.currentWeightKg, profile.id);
     const entry: HistoryEntry = {
-      id: `done-${dateISO}-${profile.id}-${Date.now()}`,
+      id: existingToday?.id ?? `done-${dateISO}-${profile.id}-${Date.now()}`,
       dateISO,
       type: 'completed',
       dayNumber: completedDay.dayNumber,
       dayTitle: completedDay.shortTitle,
       durationMinutes: completedDay.estimatedMinutes,
       caloriesBurned,
+      feeling: feedback?.feeling ?? existingToday?.feeling,
+      note: feedback?.note?.trim() || existingToday?.note,
     };
-    const nextCursor = completedDay.isOptional
+    // Only advance cursor once if not already completed today
+    const nextCursor = existingToday
       ? profile.programCursor
-      : (dayIndex + 1) % coreCount;
+      : completedDay.isOptional
+        ? profile.programCursor
+        : (dayIndex + 1) % coreCount;
     return {
       ...profile,
       programCursor: nextCursor,

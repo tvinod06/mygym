@@ -16,6 +16,21 @@ export interface ActiveTrainingCheckpoint {
   updatedAt: string;
 }
 
+export interface ExerciseCompletionLogPayload {
+  id: string;
+  dateISO: string;
+  profileId: string;
+  dayNumber: number;
+  exerciseId: string;
+  exerciseName: string;
+  setsCompleted: number;
+  setsTotal: number;
+  elapsedSeconds: number;
+  caloriesBurned: number;
+  feeling?: string;
+  completedAt: string;
+}
+
 export interface HouseholdCloudPayload {
   profiles: Array<Record<string, unknown>>;
   activeProfileId: string;
@@ -26,6 +41,7 @@ export interface HouseholdCloudPayload {
   oledShiftEnabled: boolean;
   activeTraining: ActiveTrainingCheckpoint;
   mediaConfig: Record<string, unknown>;
+  exerciseLogs?: ExerciseCompletionLogPayload[];
   updatedAt: string;
 }
 
@@ -78,15 +94,37 @@ export class GymHouseholdDO extends DurableObject<Env> {
           config_json TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS exercise_logs (
+          log_key TEXT PRIMARY KEY,
+          entry_id TEXT NOT NULL,
+          date_iso TEXT NOT NULL,
+          profile_id TEXT NOT NULL,
+          day_number INTEGER NOT NULL,
+          exercise_id TEXT NOT NULL,
+          exercise_name TEXT NOT NULL,
+          sets_completed INTEGER NOT NULL,
+          sets_total INTEGER NOT NULL,
+          elapsed_seconds INTEGER NOT NULL,
+          calories_burned INTEGER NOT NULL,
+          feeling TEXT,
+          completed_at TEXT NOT NULL
+        );
       `);
 
-      // Safe schema upgrade if workout_history existed prior to calories_burned
+      // Safe schema upgrades for existing Durable Object SQLite instances
       const cols = this.ctx.storage.sql
         .exec<{ name: string }>('PRAGMA table_info(workout_history)')
         .toArray()
         .map((c) => c.name);
       if (!cols.includes('calories_burned')) {
         this.ctx.storage.sql.exec('ALTER TABLE workout_history ADD COLUMN calories_burned INTEGER');
+      }
+      if (!cols.includes('feeling')) {
+        this.ctx.storage.sql.exec('ALTER TABLE workout_history ADD COLUMN feeling TEXT');
+      }
+      if (!cols.includes('note')) {
+        this.ctx.storage.sql.exec('ALTER TABLE workout_history ADD COLUMN note TEXT');
       }
     });
   }
@@ -119,6 +157,8 @@ export class GymHouseholdDO extends DurableObject<Env> {
         day_title: string;
         duration_minutes: number | null;
         calories_burned: number | null;
+        feeling: string | null;
+        note: string | null;
       }>('SELECT * FROM workout_history ORDER BY date_iso ASC')
       .toArray();
 
@@ -133,6 +173,8 @@ export class GymHouseholdDO extends DurableObject<Env> {
         dayTitle: row.day_title,
         durationMinutes: row.duration_minutes ?? undefined,
         caloriesBurned: row.calories_burned ?? undefined,
+        feeling: row.feeling ?? undefined,
+        note: row.note ?? undefined,
       });
       historyByProfile.set(row.profile_id, list);
     }
@@ -214,6 +256,38 @@ export class GymHouseholdDO extends DurableObject<Env> {
       ? (JSON.parse(mediaRow.config_json) as Record<string, unknown>)
       : {};
 
+    const exerciseLogRows = this.ctx.storage.sql
+      .exec<{
+        entry_id: string;
+        date_iso: string;
+        profile_id: string;
+        day_number: number;
+        exercise_id: string;
+        exercise_name: string;
+        sets_completed: number;
+        sets_total: number;
+        elapsed_seconds: number;
+        calories_burned: number;
+        feeling: string | null;
+        completed_at: string;
+      }>('SELECT * FROM exercise_logs ORDER BY completed_at DESC LIMIT 200')
+      .toArray();
+
+    const exerciseLogs: ExerciseCompletionLogPayload[] = exerciseLogRows.map((r) => ({
+      id: r.entry_id,
+      dateISO: r.date_iso,
+      profileId: r.profile_id,
+      dayNumber: r.day_number,
+      exerciseId: r.exercise_id,
+      exerciseName: r.exercise_name,
+      setsCompleted: r.sets_completed,
+      setsTotal: r.sets_total,
+      elapsedSeconds: r.elapsed_seconds,
+      caloriesBurned: r.calories_burned,
+      feeling: r.feeling ?? undefined,
+      completedAt: r.completed_at,
+    }));
+
     return {
       profiles,
       activeProfileId: metaRow.active_profile_id,
@@ -224,6 +298,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
       oledShiftEnabled: metaRow.oled_shift_enabled === 1,
       activeTraining,
       mediaConfig,
+      exerciseLogs,
       updatedAt: metaRow.updated_at,
     };
   }
@@ -275,15 +350,17 @@ export class GymHouseholdDO extends DurableObject<Env> {
         const entryKey = `${pid}:${dateISO}`;
         this.ctx.storage.sql.exec(
           `INSERT INTO workout_history (
-            entry_key, profile_id, entry_id, date_iso, entry_type, day_number, day_title, duration_minutes, calories_burned
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            entry_key, profile_id, entry_id, date_iso, entry_type, day_number, day_title, duration_minutes, calories_burned, feeling, note
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(entry_key) DO UPDATE SET
             entry_id = excluded.entry_id,
             entry_type = excluded.entry_type,
             day_number = excluded.day_number,
             day_title = excluded.day_title,
             duration_minutes = excluded.duration_minutes,
-            calories_burned = excluded.calories_burned`,
+            calories_burned = excluded.calories_burned,
+            feeling = excluded.feeling,
+            note = excluded.note`,
           entryKey,
           pid,
           String(h.id ?? entryKey),
@@ -293,6 +370,8 @@ export class GymHouseholdDO extends DurableObject<Env> {
           String(h.dayTitle ?? ''),
           h.durationMinutes !== undefined ? Number(h.durationMinutes) : null,
           h.caloriesBurned !== undefined ? Number(h.caloriesBurned) : null,
+          h.feeling !== undefined ? String(h.feeling) : null,
+          h.note !== undefined ? String(h.note) : null,
         );
       }
 
@@ -346,9 +425,52 @@ export class GymHouseholdDO extends DurableObject<Env> {
       now,
     );
 
+    if (Array.isArray(payload.exerciseLogs)) {
+      for (const log of payload.exerciseLogs) {
+        this.upsertExerciseLog(log);
+      }
+    }
+
     const saved = this.readState() ?? { ...payload, updatedAt: now };
     this.broadcastState(saved);
     return saved;
+  }
+
+  private upsertExerciseLog(log: ExerciseCompletionLogPayload): void {
+    const logKey = `${log.dateISO}:${log.profileId}:${log.exerciseId}`;
+    this.ctx.storage.sql.exec(
+      `INSERT INTO exercise_logs (
+        log_key, entry_id, date_iso, profile_id, day_number, exercise_id, exercise_name,
+        sets_completed, sets_total, elapsed_seconds, calories_burned, feeling, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(log_key) DO UPDATE SET
+        entry_id = excluded.entry_id,
+        sets_completed = MAX(exercise_logs.sets_completed, excluded.sets_completed),
+        elapsed_seconds = exercise_logs.elapsed_seconds + excluded.elapsed_seconds,
+        calories_burned = excluded.calories_burned,
+        feeling = COALESCE(excluded.feeling, exercise_logs.feeling),
+        completed_at = excluded.completed_at`,
+      logKey,
+      log.id,
+      log.dateISO,
+      log.profileId,
+      log.dayNumber,
+      log.exerciseId,
+      log.exerciseName,
+      log.setsCompleted,
+      log.setsTotal,
+      log.elapsedSeconds,
+      log.caloriesBurned,
+      log.feeling ?? null,
+      log.completedAt,
+    );
+  }
+
+  async logExerciseProgress(
+    log: ExerciseCompletionLogPayload,
+  ): Promise<{ ok: true; completedAt: string }> {
+    this.upsertExerciseLog(log);
+    return { ok: true, completedAt: log.completedAt };
   }
 
   private writeCheckpoint(checkpoint: ActiveTrainingCheckpoint): void {
@@ -463,6 +585,13 @@ export default {
       const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as ActiveTrainingCheckpoint;
       const result = await stub.saveCheckpoint(body);
+      return Response.json(result);
+    }
+
+    if (url.pathname === '/api/exercise-log' && (request.method === 'POST' || request.method === 'PUT')) {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const body = (await request.json()) as ExerciseCompletionLogPayload;
+      const result = await stub.logExerciseProgress(body);
       return Response.json(result);
     }
 

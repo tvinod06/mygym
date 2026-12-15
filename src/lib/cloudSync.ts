@@ -1,4 +1,11 @@
-import type { GuideMode, MediaAppKey, SessionMode, TimerPhase, UserProfile } from '../types/gym';
+import type {
+  ExerciseCompletionLog,
+  GuideMode,
+  MediaAppKey,
+  SessionMode,
+  TimerPhase,
+  UserProfile,
+} from '../types/gym';
 
 export interface ActiveTrainingCheckpoint {
   sessionChosen: boolean;
@@ -54,6 +61,7 @@ export interface HouseholdCloudState {
   oledShiftEnabled: boolean;
   activeTraining: ActiveTrainingCheckpoint;
   mediaConfig: MediaConfigState;
+  exerciseLogs: ExerciseCompletionLog[];
   updatedAt: string;
 }
 
@@ -106,5 +114,21 @@ export function pushTrainingCheckpoint(
     });
   } catch {
     // ignore offline checkpoint error
+  }
+}
+
+export async function pushExerciseCompletionLog(
+  householdId: string,
+  log: ExerciseCompletionLog,
+): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/exercise-log?household=${encodeURIComponent(householdId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(log),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }

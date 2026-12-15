@@ -89,6 +89,8 @@ export interface WorkoutDay {
   exercises: ExerciseItem[];
 }
 
+export type WorkoutFeeling = 'easy' | 'just_right' | 'tough';
+
 export interface HistoryEntry {
   id: string;
   dateISO: string;
@@ -97,6 +99,23 @@ export interface HistoryEntry {
   dayTitle: string;
   durationMinutes?: number;
   caloriesBurned?: number;
+  feeling?: WorkoutFeeling;
+  note?: string;
+}
+
+export interface ExerciseCompletionLog {
+  id: string;
+  dateISO: string;
+  profileId: string;
+  dayNumber: number;
+  exerciseId: string;
+  exerciseName: string;
+  setsCompleted: number;
+  setsTotal: number;
+  elapsedSeconds: number;
+  caloriesBurned: number;
+  feeling?: WorkoutFeeling;
+  completedAt: string;
 }
 
 export interface WeightLogEntry {

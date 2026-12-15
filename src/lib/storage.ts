@@ -53,6 +53,7 @@ export function createDefaultState(): HouseholdCloudState {
       customMusicEmbeds: {},
       savedLibrary: [],
     },
+    exerciseLogs: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -77,6 +78,7 @@ export function loadPersistedState(): HouseholdCloudState {
             savedLibrary: parsed.mediaConfig?.savedLibrary ?? [],
             spotify: parsed.mediaConfig?.spotify,
           },
+          exerciseLogs: Array.isArray(parsed.exerciseLogs) ? parsed.exerciseLogs : [],
         };
       }
     }
