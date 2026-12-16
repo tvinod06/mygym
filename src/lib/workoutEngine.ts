@@ -533,6 +533,114 @@ export function getWeeklyStats(profile: UserProfile, now = new Date()): {
   };
 }
 
+export function getStreaks(
+  profile: UserProfile,
+  now = new Date(),
+): { dailyStreak: number; weeklyStreak: number } {
+  const completedDates = new Set(
+    profile.history.filter((h) => h.type === 'completed').map((h) => h.dateISO),
+  );
+  const restDates = new Set(
+    profile.history.filter((h) => h.type === 'rest').map((h) => h.dateISO),
+  );
+
+  // Daily streak: count consecutive completed workout days ending today (or yesterday if today isn't done yet).
+  // Explicitly logged Rest days keep a rolling flexible streak bridge without breaking it.
+  const todayISO = getTodayISO(now);
+  const cursor = new Date(now);
+  if (!completedDates.has(todayISO) && !restDates.has(todayISO)) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  let dailyStreak = 0;
+  for (let i = 0; i < 120; i += 1) {
+    const iso = getTodayISO(cursor);
+    if (completedDates.has(iso)) {
+      dailyStreak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    } else if (restDates.has(iso) && i < 60) {
+      cursor.setDate(cursor.getDate() - 1);
+    } else {
+      break;
+    }
+  }
+
+  // Weekly streak: count consecutive weeks (Mon-Sun) with at least 1 completed session
+  const getWeekStartISO = (d: Date) => {
+    const copy = new Date(d);
+    const day = copy.getDay();
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    copy.setDate(copy.getDate() + diffToMonday);
+    return getTodayISO(copy);
+  };
+
+  const weeksWithWorkouts = new Set<string>();
+  for (const iso of completedDates) {
+    weeksWithWorkouts.add(getWeekStartISO(new Date(`${iso}T12:00:00`)));
+  }
+
+  const wkCursor = new Date(now);
+  let currentWeekISO = getWeekStartISO(wkCursor);
+  if (!weeksWithWorkouts.has(currentWeekISO)) {
+    wkCursor.setDate(wkCursor.getDate() - 7);
+    currentWeekISO = getWeekStartISO(wkCursor);
+  }
+  let weeklyStreak = 0;
+  for (let w = 0; w < 52; w += 1) {
+    const wkISO = getWeekStartISO(wkCursor);
+    if (weeksWithWorkouts.has(wkISO)) {
+      weeklyStreak += 1;
+      wkCursor.setDate(wkCursor.getDate() - 7);
+    } else {
+      break;
+    }
+  }
+
+  return { dailyStreak, weeklyStreak };
+}
+
+export interface MiniCalendarTile {
+  dateISO: string;
+  dayNum: number;
+  dayShort: string;
+  status: 'done' | 'cardio' | 'missed' | 'today' | 'upcoming';
+}
+
+export function getMiniCalendarDays(
+  profile: UserProfile,
+  count = 12,
+  now = new Date(),
+): MiniCalendarTile[] {
+  const byDate = new Map(profile.history.map((h) => [h.dateISO, h]));
+  const todayISO = getTodayISO(now);
+  const tiles: MiniCalendarTile[] = [];
+  const startOffset = -(count - 2);
+
+  for (let offset = startOffset; offset <= 1; offset += 1) {
+    const d = new Date(now);
+    d.setDate(d.getDate() + offset);
+    const dateISO = getTodayISO(d);
+    const entry = byDate.get(dateISO);
+
+    let status: MiniCalendarTile['status'] = 'upcoming';
+    if (entry?.type === 'completed') {
+      status = entry.dayNumber === 4 || entry.dayNumber === 6 ? 'cardio' : 'done';
+    } else if (dateISO === todayISO) {
+      status = entry?.type === 'rest' ? 'missed' : 'today';
+    } else if (dateISO < todayISO) {
+      status = 'missed';
+    }
+
+    tiles.push({
+      dateISO,
+      dayNum: d.getDate(),
+      dayShort: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2),
+      status,
+    });
+  }
+
+  return tiles;
+}
+
 export function parseCustomMediaUrl(rawUrl: string): {
   app: 'spotify' | null;
   embedUrl: string | null;

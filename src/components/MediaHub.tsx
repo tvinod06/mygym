@@ -22,10 +22,18 @@ interface MediaHubProps {
   onSelectApp: (app: MediaAppKey) => void;
   mediaConfig: MediaConfigState;
   onUpdateMediaConfig: (updater: (prev: MediaConfigState) => MediaConfigState) => void;
+  minimized: boolean;
+  onSetMinimized: (minimized: boolean) => void;
 }
 
-export function MediaHub({ mediaConfig, onUpdateMediaConfig }: MediaHubProps) {
+export function MediaHub({
+  mediaConfig,
+  onUpdateMediaConfig,
+  minimized,
+  onSetMinimized,
+}: MediaHubProps) {
   const [embedActive, setEmbedActive] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [selectedQueueIdx, setSelectedQueueIdx] = useState(0);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState('');
@@ -57,7 +65,6 @@ export function MediaHub({ mediaConfig, onUpdateMediaConfig }: MediaHubProps) {
   const effectiveEmbedUrl = customOverride?.url || queueItem?.embedUrl || appPreset.embedUrl;
   const effectiveTitle = customOverride?.label || queueItem?.title || appPreset.title;
   const effectiveSub = queueItem?.sub || appPreset.sub;
-  const effectiveThumb = queueItem?.thumb || appPreset.thumb;
 
   const handleSpotifyError = (err: unknown) => {
     if (err instanceof SpotifyApiError) {
@@ -109,6 +116,7 @@ export function MediaHub({ mediaConfig, onUpdateMediaConfig }: MediaHubProps) {
     }));
     setSelectedQueueIdx(0);
     setEmbedActive(true);
+    setIsPlaying(true);
     setUrlInput('');
     setUrlError('');
   };
@@ -203,100 +211,158 @@ export function MediaHub({ mediaConfig, onUpdateMediaConfig }: MediaHubProps) {
     }
   };
 
+  const selectQueueIndex = (nextIdx: number) => {
+    const safeLen = Math.max(1, combinedQueue.length);
+    const wrapped = (nextIdx + safeLen) % safeLen;
+    const item = combinedQueue[wrapped];
+    setSelectedQueueIdx(wrapped);
+    if (item) {
+      onUpdateMediaConfig((prev) => ({
+        ...prev,
+        customMusicEmbeds: {
+          ...prev.customMusicEmbeds,
+          spotify: { url: item.embedUrl, label: item.title },
+        },
+      }));
+    }
+    setEmbedActive(true);
+    setIsPlaying(true);
+  };
+
+  const handleDockPrev = () => {
+    if (spotifyConnected) {
+      void handlePlayback('previous');
+    } else {
+      selectQueueIndex(selectedQueueIdx - 1);
+    }
+  };
+
+  const handleDockNext = () => {
+    if (spotifyConnected) {
+      void handlePlayback('next');
+    } else {
+      selectQueueIndex(selectedQueueIdx + 1);
+    }
+  };
+
+  const handleDockPlayPause = () => {
+    const nextState = !isPlaying;
+    setIsPlaying(nextState);
+    if (spotifyConnected) {
+      void handlePlayback(
+        nextState ? 'play' : 'pause',
+        nextState && queueItem && 'uri' in queueItem ? queueItem.uri : undefined,
+      );
+    } else {
+      setEmbedActive(nextState || true);
+    }
+  };
+
   return (
-    <div className="media-hub">
-      <div className="panel-header">
-        <span className="spotify-brand-chip">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="10" fill="#1db954" />
-            <path d="M7.5 9.8C10.5 8.8 14 9 16.5 10.4" stroke="#111111" strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M8.3 12.6C10.7 11.9 13.6 12.1 15.6 13.2" stroke="#111111" strokeWidth="1.7" strokeLinecap="round" />
-            <path d="M9.2 15.2C11 14.7 13.1 14.8 14.7 15.7" stroke="#111111" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-          <span className="panel-title" style={{ color: 'var(--ink-primary)' }}>
-            Music · Spotify
+    <aside
+      className={`music-float-shell ${minimized ? 'minimized' : 'expanded'}`}
+      aria-label="Floating Music Player"
+    >
+      {/* Keep Spotify embed mounted cleanly even when minimized */}
+      <div className={minimized ? 'music-drawer is-hidden' : 'music-drawer'}>
+        <div className="panel-header">
+          <span className="spotify-brand-chip">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="10" fill="#1db954" />
+              <path d="M7.5 9.8C10.5 8.8 14 9 16.5 10.4" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M8.3 12.6C10.7 11.9 13.6 12.1 15.6 13.2" stroke="#ffffff" strokeWidth="1.7" strokeLinecap="round" />
+              <path d="M9.2 15.2C11 14.7 13.1 14.8 14.7 15.7" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <span className="panel-title">Spotify Entertainment</span>
           </span>
-        </span>
-        <span className="panel-meta">
-          {spotifyConnected ? `Linked: ${spotifyAccount?.displayName}` : 'Inline & Connect'}
-        </span>
-      </div>
 
-      {/* Spotify Personal App OAuth Setup Drawer */}
-      {showSpotifySetup && (
-        <form className="spotify-connect-box" onSubmit={handleConnectSpotify}>
-          <span className="partner-sub">
-            <strong>Spotify Personal App Setup (PKCE):</strong> Open{' '}
-            <a
-              href="https://developer.spotify.com/dashboard"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--accent-green)' }}
-            >
-              developer.spotify.com/dashboard
-            </a>
-            , select your app (verify <strong>Personal</strong> tier; owner needs Premium, up to 5 users in User Management), and add this exact Redirect URI under Settings:
-          </span>
-          <code className="spotify-redirect-code">{redirectUri}</code>
-
-          {onDisallowedLocalhost && (
+          <div className="music-drawer-head-actions">
             <button
               type="button"
-              className="mini-pill-btn active-pill"
-              onClick={() => window.location.assign(getLoopbackOriginUrl())}
+              className="nav-step-btn"
+              onClick={() => setShowSpotifySetup((s) => !s)}
             >
-              Switch localhost → 127.0.0.1 (Required by Spotify)
+              {spotifyConnected ? spotifyAccount?.displayName : 'Link Spotify'}
             </button>
-          )}
-
-          <div className="media-url-form">
-            <input
-              className="media-url-input"
-              value={clientIdDraft}
-              onChange={(e) => setClientIdDraft(e.target.value)}
-              placeholder="Paste Spotify Client ID..."
-              aria-label="Spotify Client ID"
-            />
-            <button type="submit" className="mini-pill-btn active-pill">
-              Authorize
+            <button
+              type="button"
+              className="nav-step-btn"
+              onClick={() => onSetMinimized(true)}
+            >
+              Minimise —
             </button>
           </div>
+        </div>
 
-          <div className="media-actions-row">
+        {showSpotifySetup && (
+          <form className="spotify-connect-box" onSubmit={handleConnectSpotify}>
+            <span className="partner-sub">
+              <strong>Spotify Personal App (PKCE):</strong> Add this Redirect URI in{' '}
+              <a
+                href="https://developer.spotify.com/dashboard"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--btn-blue)' }}
+              >
+                developer.spotify.com/dashboard
+              </a>
+              :
+            </span>
+            <code className="spotify-redirect-code">{redirectUri}</code>
+
+            {onDisallowedLocalhost && (
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => window.location.assign(getLoopbackOriginUrl())}
+              >
+                Switch localhost → 127.0.0.1
+              </button>
+            )}
+
+            <div className="media-url-form">
+              <input
+                className="media-url-input"
+                value={clientIdDraft}
+                onChange={(e) => setClientIdDraft(e.target.value)}
+                placeholder="Paste Spotify Client ID..."
+                aria-label="Spotify Client ID"
+              />
+              <button type="submit" className="nav-step-btn">
+                Authorize
+              </button>
+            </div>
+
             {spotifyConnected && (
-              <>
+              <div className="media-actions-row">
                 <button
                   type="button"
-                  className="mini-pill-btn"
+                  className="nav-step-btn"
                   onClick={() => void handleSyncSpotifyPlaylists()}
                 >
                   Refresh Playlists
                 </button>
                 <button
                   type="button"
-                  className="mini-pill-btn"
+                  className="nav-step-btn"
+                  onClick={() => void handleLoadDevicesAndTrack()}
+                >
+                  Devices
+                </button>
+                <button
+                  type="button"
+                  className="nav-step-btn"
                   onClick={handleDisconnectSpotify}
                 >
                   Disconnect
                 </button>
-              </>
+              </div>
             )}
-            <a
-              href="https://developer.spotify.com/business/apply"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="partner-sub"
-              style={{ marginLeft: 'auto', textDecoration: 'underline' }}
-            >
-              Commercial / Higher Quota?
-            </a>
-          </div>
-        </form>
-      )}
+          </form>
+        )}
 
-      <div className="media-player-card">
         <div className="media-thumb-wrap">
-          {embedActive && effectiveEmbedUrl ? (
+          {embedActive && effectiveEmbedUrl && (
             <iframe
               key={effectiveEmbedUrl}
               src={effectiveEmbedUrl}
@@ -304,161 +370,141 @@ export function MediaHub({ mediaConfig, onUpdateMediaConfig }: MediaHubProps) {
               allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
               allowFullScreen
             />
-          ) : (
-            <>
-              <img src={effectiveThumb} alt="Spotify stream preview" />
-              <button
-                className="media-play-btn"
-                onClick={() => setEmbedActive(true)}
-                aria-label="Play Spotify inline"
-              >
-                <span className="media-play-inner">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="7,5 19,12 7,19" />
-                  </svg>
-                </span>
-              </button>
-            </>
           )}
         </div>
 
-        <div className="media-info">
-          <div className="media-title-row">
-            <span className="media-title">{effectiveTitle}</span>
-            <span className="spotify-brand-chip">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" fill="#1db954" />
-                <path d="M7.5 9.8C10.5 8.8 14 9 16.5 10.4" stroke="#111111" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M8.3 12.6C10.7 11.9 13.6 12.1 15.6 13.2" stroke="#111111" strokeWidth="1.7" strokeLinecap="round" />
-                <path d="M9.2 15.2C11 14.7 13.1 14.8 14.7 15.7" stroke="#111111" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-              <span>Spotify</span>
-            </span>
-          </div>
-          <span className="media-sub">
-            {nowPlaying ? `Playing: ${nowPlaying}` : effectiveSub}
-          </span>
-
+        {devices.length > 0 && (
           <div className="media-actions-row" style={{ flexWrap: 'wrap' }}>
-            <button className="media-launch-link" onClick={() => setEmbedActive((v) => !v)}>
-              {embedActive ? 'Artwork' : 'Play Inline'}
-            </button>
-            <button
-              className="media-launch-link"
-              onClick={() => setShowSpotifySetup((s) => !s)}
-            >
-              {spotifyConnected ? `Account: ${spotifyAccount?.displayName}` : 'Link Spotify Account'}
-            </button>
-            {spotifyConnected && (
-              <>
-                <button
-                  className="media-launch-link"
-                  onClick={() => void handleLoadDevicesAndTrack()}
-                >
-                  Devices
-                </button>
-                <button
-                  className="media-launch-link"
-                  onClick={() => void handlePlayback('previous')}
-                  aria-label="Spotify previous track"
-                >
-                  Prev
-                </button>
-                <button
-                  className="media-launch-link"
-                  onClick={() =>
-                    void handlePlayback(
-                      'play',
-                      queueItem && 'uri' in queueItem ? queueItem.uri : undefined,
-                    )
-                  }
-                  aria-label="Spotify play on device"
-                >
-                  Play
-                </button>
-                <button
-                  className="media-launch-link"
-                  onClick={() => void handlePlayback('pause')}
-                  aria-label="Spotify pause"
-                >
-                  Pause
-                </button>
-                <button
-                  className="media-launch-link"
-                  onClick={() => void handlePlayback('next')}
-                  aria-label="Spotify next track"
-                >
-                  Next
-                </button>
-              </>
-            )}
+            {devices.slice(0, 3).map((d) => (
+              <button
+                key={d.id || d.name}
+                type="button"
+                className={`nav-step-btn ${selectedDeviceId === d.id ? 'active-pill' : ''}`}
+                onClick={() => setSelectedDeviceId(d.id || '')}
+              >
+                {d.name}
+              </button>
+            ))}
           </div>
+        )}
 
-          {devices.length > 0 && (
-            <div className="media-actions-row" style={{ flexWrap: 'wrap' }}>
-              {devices.slice(0, 3).map((d) => (
-                <button
-                  key={d.id || d.name}
-                  className={`mini-pill-btn ${selectedDeviceId === d.id ? 'active-pill' : ''}`}
-                  onClick={() => setSelectedDeviceId(d.id || '')}
-                >
-                  {d.name}
-                </button>
-              ))}
-            </div>
-          )}
+        {spotifyStatus && <span className="music-status-line">{spotifyStatus}</span>}
 
-          {spotifyStatus && (
-            <span style={{ fontSize: 11, color: 'var(--accent-gold)', lineHeight: 1.35 }}>
-              {spotifyStatus}
-            </span>
-          )}
+        <form className="media-url-form" onSubmit={handleUrlSubmit}>
+          <input
+            className="media-url-input"
+            type="url"
+            value={urlInput}
+            onChange={(e) => {
+              setUrlInput(e.target.value);
+              if (urlError) setUrlError('');
+            }}
+            placeholder="Paste open.spotify.com playlist/track URL..."
+            aria-label="Custom Spotify URL"
+          />
+          <button type="submit" className="nav-step-btn">
+            Save
+          </button>
+        </form>
+        {urlError && <span className="music-error-line">{urlError}</span>}
+
+        <div className="media-queue-compact">
+          {combinedQueue.slice(0, 3).map((item, idx) => (
+            <button
+              key={`${item.title}-${idx}`}
+              type="button"
+              className={`queue-chip ${idx === selectedQueueIdx ? 'active' : ''}`}
+              onClick={() => selectQueueIndex(idx)}
+            >
+              {item.title}
+            </button>
+          ))}
         </div>
       </div>
 
-      <form className="media-url-form" onSubmit={handleUrlSubmit}>
-        <input
-          className="media-url-input"
-          type="url"
-          value={urlInput}
-          onChange={(e) => {
-            setUrlInput(e.target.value);
-            if (urlError) setUrlError('');
-          }}
-          placeholder="Paste open.spotify.com playlist/track link..."
-          aria-label="Custom Spotify URL"
-        />
-        <button type="submit" className="mini-pill-btn">
-          Save
-        </button>
-      </form>
-      {urlError && <span style={{ fontSize: 11, color: 'var(--accent-rose)' }}>{urlError}</span>}
-
-      <div className="media-queue">
-        {combinedQueue.slice(0, 4).map((item, idx) => (
-          <button
-            key={`${item.title}-${idx}`}
-            className="queue-item"
-            onClick={() => {
-              setSelectedQueueIdx(idx);
-              onUpdateMediaConfig((prev) => ({
-                ...prev,
-                customMusicEmbeds: {
-                  ...prev.customMusicEmbeds,
-                  spotify: { url: item.embedUrl, label: item.title },
-                },
-              }));
-              setEmbedActive(true);
-            }}
-          >
-            <img src={item.thumb} alt={item.title} />
-            <div className="queue-text">
-              <span className="queue-name">{item.title}</span>
-              <span className="queue-app">{item.sub}</span>
+      {/* Bottom-Right Floating Corner Dock (Minimized shows ONLY Prev, Play/Pause, Next, Expand) */}
+      <div className={`music-dock ${minimized ? 'minimized' : ''}`}>
+        {!minimized && (
+          <>
+            <div className="track-disc" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
             </div>
+            <div className="track-info">
+              <span className="track-title">{nowPlaying || effectiveTitle}</span>
+              <span className="track-artist">{effectiveSub}</span>
+            </div>
+          </>
+        )}
+
+        <div className="dock-controls">
+          <button
+            className="dock-btn dock-prev"
+            type="button"
+            onClick={handleDockPrev}
+            aria-label="Previous track"
+            title="Previous"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="5" y="5" width="2.5" height="14" rx="1" />
+              <polygon points="19 5 9 12 19 19 19 5" />
+            </svg>
           </button>
-        ))}
+
+          <button
+            className="dock-btn dock-play"
+            type="button"
+            onClick={handleDockPlayPause}
+            aria-label={isPlaying ? 'Pause music' : 'Play music'}
+            title={isPlaying ? 'Pause' : 'Play'}
+          >
+            {isPlaying ? (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="5" width="4" height="14" rx="1" />
+                <rect x="14" y="5" width="4" height="14" rx="1" />
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            className="dock-btn dock-next"
+            type="button"
+            onClick={handleDockNext}
+            aria-label="Next track"
+            title="Next"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="16.5" y="5" width="2.5" height="14" rx="1" />
+              <polygon points="5 5 15 12 5 19 5 5" />
+            </svg>
+          </button>
+
+          <button
+            className="dock-btn dock-toggle"
+            type="button"
+            onClick={() => onSetMinimized(!minimized)}
+            aria-label={minimized ? 'Expand entertainment player' : 'Minimise entertainment player'}
+            title={minimized ? 'Expand' : 'Minimise'}
+          >
+            {minimized ? (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="18 15 12 9 6 15" />
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            )}
+          </button>
+        </div>
       </div>
-    </div>
+    </aside>
   );
 }

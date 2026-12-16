@@ -8,6 +8,8 @@ import {
   estimateExerciseCalories,
   getEquipmentOverlap,
   getRollingPlanSlots,
+  getStreaks,
+  getMiniCalendarDays,
   getWeeklyStats,
   isWeeklyWeightCheckinDue,
   logRestDayForProfiles,
@@ -126,5 +128,21 @@ describe('workoutEngine', () => {
     // Optional Day 6 items must appear AFTER all missed items
     const firstOptionalIdx = q.items.findIndex((i) => i.origin === 'optional');
     expect(firstOptionalIdx).toBe(q.missedCount);
+  });
+
+  it('computes daily & weekly streaks and mini-calendar status tiles', () => {
+    const d1 = new Date('2026-12-13T18:00:00'); // Sunday
+    const d2 = new Date('2026-12-14T18:00:00'); // Monday
+    let profiles = completeWorkoutDayForProfiles(DEFAULT_PROFILES, FIVE_DAY_PROGRAM, 0, ['me'], d1);
+    profiles = completeWorkoutDayForProfiles(profiles, FIVE_DAY_PROGRAM, 1, ['me'], d2);
+
+    const streaks = getStreaks(profiles[0], d2);
+    expect(streaks.dailyStreak).toBe(2);
+    expect(streaks.weeklyStreak).toBe(2);
+
+    const tiles = getMiniCalendarDays(profiles[0], 12, d2);
+    expect(tiles).toHaveLength(12);
+    expect(tiles.find((t) => t.dateISO === '2026-12-14')?.status).toBe('done');
+    expect(tiles.find((t) => t.dateISO === '2026-12-12')?.status).toBe('missed');
   });
 });

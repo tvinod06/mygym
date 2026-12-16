@@ -84,16 +84,10 @@ export function LogWorkoutWeightsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="modal-options">
-          {targetProfiles.map((prof, idx) => {
-            const partnerInfo =
-              sessionMode === 'together'
-                ? idx === 0
-                  ? exercise.partnerA
-                  : exercise.partnerB
-                : null;
-            const moveName = partnerInfo ? partnerInfo.exerciseName : exercise.name;
-            const equip = partnerInfo ? partnerInfo.equipment : exercise.equipment;
-            const suggested = partnerInfo ? partnerInfo.suggestedWeight : exercise.suggestedWeight;
+          {targetProfiles.map((prof) => {
+            const moveName = exercise.name;
+            const equip = exercise.equipment;
+            const suggested = exercise.suggestedWeight;
             const presets = getPresetsForEquipment(equip);
             const val = values[prof.id] ?? suggested;
 

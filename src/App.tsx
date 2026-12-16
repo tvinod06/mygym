@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarModal } from './components/CalendarModal';
+import { CelebrationOverlay } from './components/CelebrationOverlay';
 import { ExerciseVideoGuide } from './components/ExerciseVideoGuide';
+import { LandingScreen } from './components/LandingScreen';
 import { LogWorkoutWeightsModal } from './components/LogWorkoutWeightsModal';
 import { MediaHub } from './components/MediaHub';
-import { DISPLAY_MUSCLE_LABELS } from './components/MuscleHighlightMap';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
-import { SessionStartModal } from './components/SessionStartModal';
 import { WeightCheckinModal } from './components/WeightCheckinModal';
 import { WorkoutFeedbackModal } from './components/WorkoutFeedbackModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
@@ -34,8 +34,9 @@ import {
   completeWorkoutDayForProfiles,
   estimateDayCalories,
   estimateExerciseCalories,
-  getEquipmentOverlap,
+  getMiniCalendarDays,
   getRollingPlanSlots,
+  getStreaks,
   getTodayISO,
   getWeeklyStats,
   isWeeklyWeightCheckinDue,
@@ -44,8 +45,9 @@ import {
   setCalendarDayStatus,
 } from './lib/workoutEngine';
 import type {
+  Equipment,
   ExerciseCompletionLog,
-  GuideMode,
+  ExerciseItem,
   MediaAppKey,
   SessionMode,
   TimerPhase,
@@ -53,71 +55,65 @@ import type {
   WorkoutFeeling,
 } from './types/gym';
 
+type AppScreen = 'landing' | 'home' | 'workout';
+
+function formatTimer(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const mins = String(Math.floor(safe / 60)).padStart(2, '0');
+  const secs = String(safe % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
 function formatClock(now: Date): string {
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+  return now.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
-function formatTimer(sec: number): string {
-  const m = String(Math.floor(sec / 60)).padStart(2, '0');
-  const s = String(sec % 60).padStart(2, '0');
-  return `${m}:${s}`;
+function formatDateLabel(now: Date): string {
+  return now.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
-function formatEquipmentGroup(equipment: Array<keyof typeof EQUIPMENT_LABELS>): string {
-  const hasBench = equipment.includes('bench');
-  const hasBarbell = equipment.includes('barbell');
-  if (hasBench && hasBarbell) {
-    const rest = equipment
-      .filter((e) => e !== 'bench' && e !== 'barbell')
-      .map((e) => EQUIPMENT_LABELS[e]);
-    return ['Barbell + Bench Stand', ...rest].join(' · ');
-  }
-  return equipment.map((eq) => EQUIPMENT_LABELS[eq] ?? eq).join(' · ');
+function formatEquipmentGroup(list: Equipment[]): string {
+  return list.map((eq) => EQUIPMENT_LABELS[eq]).join(' + ');
 }
 
 export function App() {
   const initial = useMemo(() => loadPersistedState(), []);
   const [householdId, setHouseholdId] = useState<string>(() => getHouseholdId());
-
   const [profiles, setProfiles] = useState<UserProfile[]>(initial.profiles);
   const [activeProfileId, setActiveProfileId] = useState<string>(initial.activeProfileId);
   const [sessionMode, setSessionMode] = useState<SessionMode>(initial.sessionMode);
   const [activeMediaApp, setActiveMediaApp] = useState<MediaAppKey>(initial.activeMediaApp);
   const [mediaConfig, setMediaConfig] = useState<MediaConfigState>(initial.mediaConfig);
-  const [exerciseLogs, setExerciseLogs] = useState<ExerciseCompletionLog[]>(
-    initial.exerciseLogs ?? [],
-  );
+  const [exerciseLogs, setExerciseLogs] = useState<ExerciseCompletionLog[]>(initial.exerciseLogs);
   const [soundEnabled, setSoundEnabled] = useState(initial.soundEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState(initial.voiceEnabled);
-  const [oledShiftEnabled, setOledShiftEnabled] = useState(initial.oledShiftEnabled);
+
+  // Always start on the Landing Screen asking "Who is training right now?"
+  const [screen, setScreen] = useState<AppScreen>('landing');
+  const [musicMinimized, setMusicMinimized] = useState<boolean>(true);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const partnerAProfile = profiles[0];
   const partnerBProfile = profiles[1] ?? profiles[0];
 
-  // Active Training Session State (persisted in real-time to Cloudflare DO + localStorage)
-  const [sessionChosen, setSessionChosen] = useState<boolean>(
-    initial.activeTraining.sessionChosen,
-  );
+  // Shared Together turn tracker (rotates during rest periods)
+  const [activeTurnPartner, setActiveTurnPartner] = useState<'A' | 'B'>('A');
+
+  // Active Training Checkpoint (persisted in real-time to Cloudflare DO + localStorage)
   const [selectedProgramIndex, setSelectedProgramIndex] = useState<number>(
     initial.activeTraining.selectedProgramIndex,
   );
   const [exerciseIdx, setExerciseIdx] = useState<number>(initial.activeTraining.exerciseIdx);
   const [currentSet, setCurrentSet] = useState<number>(initial.activeTraining.currentSet);
-  const [guideMode, setGuideMode] = useState<GuideMode>(
-    (initial.activeTraining.guideMode as string) === 'demo'
-      ? 'video'
-      : initial.activeTraining.guideMode,
-  );
-  const [selectedPartner, setSelectedPartner] = useState<'A' | 'B'>('A');
-  const [stageFullscreen, setStageFullscreen] = useState<boolean>(
-    initial.activeTraining.stageFullscreen,
-  );
 
-  // Modals (do NOT re-open SessionStartModal when resuming a chosen session after refresh!)
-  const [sessionModalOpen, setSessionModalOpen] = useState(!initial.activeTraining.sessionChosen);
+  // Modals & Celebrations
   const [restModalOpen, setRestModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
@@ -125,7 +121,15 @@ export function App() {
   const [weightModalOpen, setWeightModalOpen] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [logWeightsModalOpen, setLogWeightsModalOpen] = useState(false);
-  const [pendingRestAfterWeightLog, setPendingRestAfterWeightLog] = useState(false);
+  const [workoutCelebration, setWorkoutCelebration] = useState<{
+    exerciseName: string;
+    weightLabel: string;
+    caloriesBurned: number;
+    workoutNumber: number;
+    totalWorkouts: number;
+    nextExerciseName?: string;
+    advanceOnClose: boolean;
+  } | null>(null);
   const [completedDaySummary, setCompletedDaySummary] = useState<{
     dayIndex: number;
     dayNumber: number;
@@ -153,10 +157,6 @@ export function App() {
   const activeExercise =
     activeDayExercises[exerciseIdx % activeDayExercises.length] ?? activeDay.exercises[0];
 
-  useEffect(() => {
-    setSelectedPartner('A');
-  }, [activeExercise.id]);
-
   const [demoLeft, setDemoLeft] = useState(initial.activeTraining.demoLeft);
   const [workElapsed, setWorkElapsed] = useState(initial.activeTraining.workElapsed ?? 0);
   const [restDuration, setRestDuration] = useState(initial.activeTraining.restDuration);
@@ -164,107 +164,87 @@ export function App() {
   const [timerPhase, setTimerPhase] = useState<TimerPhase>(initial.activeTraining.timerPhase);
   const [timerRunning, setTimerRunning] = useState(false);
 
-  const [clockText, setClockText] = useState(() => formatClock(new Date()));
-  const [statusBanner, setStatusBanner] = useState<string | null>(
-    initial.activeTraining.sessionChosen
-      ? `Resumed Day ${activeDay.dayNumber} · Workout ${exerciseIdx + 1} · Set ${initial.activeTraining.currentSet}`
-      : null,
-  );
+  const [nowDate, setNowDate] = useState(() => new Date());
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [cloudStatus, setCloudStatus] = useState<'synced' | 'syncing' | 'offline'>('syncing');
-  const cloudHydratedRef = useRef(false);
-  const suppressCloudPushRef = useRef(false);
-  const shellRef = useRef<HTMLDivElement | null>(null);
 
-  const buildCheckpoint = useCallback(
-    (): ActiveTrainingCheckpoint => ({
-      sessionChosen,
+  const shellRef = useRef<HTMLDivElement>(null);
+  const suppressCloudPushRef = useRef(true);
+  const latestCloudPayloadRef = useRef<HouseholdCloudState | null>(null);
+
+  const buildCurrentPayload = useCallback((): HouseholdCloudState => {
+    const nowIso = new Date().toISOString();
+    const checkpoint: ActiveTrainingCheckpoint = {
+      sessionChosen: true,
       selectedProgramIndex,
       exerciseIdx,
       currentSet,
-      guideMode,
+      guideMode: 'video',
       timerPhase,
       demoLeft,
       workElapsed,
       restLeft,
       restDuration,
       timerRunning,
-      stageFullscreen,
-      updatedAt: new Date().toISOString(),
-    }),
-    [
-      currentSet,
-      demoLeft,
-      exerciseIdx,
-      guideMode,
-      restDuration,
-      restLeft,
-      selectedProgramIndex,
-      sessionChosen,
-      stageFullscreen,
-      timerPhase,
-      timerRunning,
-      workElapsed,
-    ],
-  );
-
-  const buildFullState = useCallback(
-    (): HouseholdCloudState => ({
+      stageFullscreen: false,
+      updatedAt: nowIso,
+    };
+    return {
       profiles,
       activeProfileId,
       sessionMode,
       activeMediaApp,
       soundEnabled,
       voiceEnabled,
-      oledShiftEnabled,
-      activeTraining: buildCheckpoint(),
+      oledShiftEnabled: false,
+      activeTraining: checkpoint,
       mediaConfig,
       exerciseLogs,
-      updatedAt: new Date().toISOString(),
-    }),
-    [
-      activeMediaApp,
-      activeProfileId,
-      buildCheckpoint,
-      exerciseLogs,
-      mediaConfig,
-      oledShiftEnabled,
-      profiles,
-      sessionMode,
-      soundEnabled,
-      voiceEnabled,
-    ],
-  );
+      updatedAt: nowIso,
+    };
+  }, [
+    activeMediaApp,
+    activeProfileId,
+    currentSet,
+    demoLeft,
+    exerciseIdx,
+    exerciseLogs,
+    mediaConfig,
+    profiles,
+    restDuration,
+    restLeft,
+    selectedProgramIndex,
+    sessionMode,
+    soundEnabled,
+    timerPhase,
+    timerRunning,
+    voiceEnabled,
+    workElapsed,
+  ]);
 
-  const applyRemoteState = useCallback((cloud: HouseholdCloudState) => {
+  latestCloudPayloadRef.current = buildCurrentPayload();
+
+  const applyCloudState = useCallback((cloud: HouseholdCloudState) => {
     suppressCloudPushRef.current = true;
     setProfiles(cloud.profiles);
     setActiveProfileId(cloud.activeProfileId);
     setSessionMode(cloud.sessionMode);
     setActiveMediaApp(cloud.activeMediaApp);
+    setMediaConfig(cloud.mediaConfig);
+    setExerciseLogs(cloud.exerciseLogs ?? []);
     setSoundEnabled(cloud.soundEnabled);
     setVoiceEnabled(cloud.voiceEnabled);
-    setOledShiftEnabled(cloud.oledShiftEnabled);
-    setMediaConfig(cloud.mediaConfig ?? { customMusicEmbeds: {}, savedLibrary: [] });
-    if (Array.isArray(cloud.exerciseLogs)) {
-      setExerciseLogs(cloud.exerciseLogs);
-    }
 
     const cp = cloud.activeTraining;
     if (cp) {
-      setSessionChosen(cp.sessionChosen);
-      setSessionModalOpen(!cp.sessionChosen);
       setSelectedProgramIndex(cp.selectedProgramIndex);
       setExerciseIdx(cp.exerciseIdx);
       setCurrentSet(cp.currentSet);
-      setGuideMode(
-        (cp.guideMode as string) === 'demo' ? 'video' : cp.guideMode,
-      );
       setTimerPhase(cp.timerPhase);
       setDemoLeft(cp.demoLeft);
       setWorkElapsed(cp.workElapsed ?? 0);
       setRestLeft(cp.restLeft);
       setRestDuration(cp.restDuration);
-      setStageFullscreen(cp.stageFullscreen);
     }
     savePersistedState(cloud);
     window.setTimeout(() => {
@@ -272,296 +252,189 @@ export function App() {
     }, 50);
   }, []);
 
-  // 1. Initial Cloudflare Durable Object hydration + Spotify PKCE callback completion + WebSocket sync
+  // 1. Cloudflare Durable Object hydration + Spotify PKCE callback + WebSocket real-time sync
   useEffect(() => {
     let active = true;
     let ws: WebSocket | null = null;
+    suppressCloudPushRef.current = true;
 
-    const initCloud = async () => {
-      const cloud = await fetchCloudHouseholdState(householdId);
+    async function hydrate() {
+      const localSnapshot = loadPersistedState();
+      const cloudState = await fetchCloudHouseholdState(householdId);
       if (!active) return;
 
-      if (cloud) {
-        applyRemoteState(cloud);
+      let baseState = cloudState ?? localSnapshot;
+      if (cloudState) {
+        const mergedProfiles =
+          cloudState.profiles[0]?.history.length ||
+          cloudState.profiles[0]?.weightLog?.length ||
+          cloudState.exerciseLogs?.length
+            ? cloudState
+            : localSnapshot.profiles[0]?.history.length
+              ? localSnapshot
+              : cloudState;
+        baseState = mergedProfiles;
         setCloudStatus('synced');
       } else {
-        // Seed DO on first visit with current local state
-        const ok = await pushCloudHouseholdState(householdId, buildFullState());
-        if (active) setCloudStatus(ok ? 'synced' : 'offline');
+        setCloudStatus('offline');
       }
-      cloudHydratedRef.current = true;
 
-      // Check Spotify OAuth PKCE callback if returning from accounts.spotify.com
       try {
-        const spAccount = await completeSpotifyCallbackIfPresent();
-        if (spAccount && active) {
-          setMediaConfig((prev) => ({
-            ...prev,
-            spotify: spAccount,
-          }));
-          setActiveMediaApp('spotify');
-          setStatusBanner(`Spotify connected: ${spAccount.displayName}`);
+        const spotifyAccount = await completeSpotifyCallbackIfPresent();
+        if (spotifyAccount && active) {
+          baseState = {
+            ...baseState,
+            mediaConfig: {
+              ...baseState.mediaConfig,
+              spotify: spotifyAccount,
+            },
+            updatedAt: new Date().toISOString(),
+          };
+          setStatusBanner(`Spotify connected: ${spotifyAccount.displayName}`);
+          applyCloudState(baseState);
+          void pushCloudHouseholdState(householdId, baseState);
+        } else {
+          applyCloudState(baseState);
         }
       } catch (err) {
         if (active) {
           setStatusBanner(err instanceof Error ? err.message : 'Spotify login failed');
         }
+        applyCloudState(baseState);
       }
 
-      // Connect real-time WebSocket to Cloudflare Durable Object
       try {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         ws = new WebSocket(
-          `${proto}//${window.location.host}/api/ws?household=${encodeURIComponent(householdId)}`,
+          `${proto}//${window.location.host}/api/household/${encodeURIComponent(householdId)}/ws`,
         );
-        ws.onmessage = (evt) => {
+        ws.onmessage = (event) => {
           try {
-            const msg = JSON.parse(String(evt.data)) as {
+            const msg = JSON.parse(event.data as string) as {
               type?: string;
-              data?: HouseholdCloudState;
+              state?: HouseholdCloudState;
             };
-            if (msg.type === 'state' && msg.data && active) {
-              // Only sync if newer than our local write
-              setCloudStatus('synced');
+            if (msg.type === 'state_updated' && msg.state) {
+              const incomingTime = new Date(msg.state.updatedAt || 0).getTime();
+              const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
+              if (incomingTime > currentTime) {
+                applyCloudState(msg.state);
+              }
             }
           } catch {
-            // ignore
+            // ignore non-json frames
           }
         };
       } catch {
-        // fallback gracefully to HTTP sync
+        // fallback cleanly to HTTP PUT sync
       }
-    };
+    }
 
-    void initCloud();
+    void hydrate();
+
     return () => {
       active = false;
       ws?.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [householdId]);
+  }, [applyCloudState, householdId]);
 
-  // 2. Always persist immediately to localStorage AND sync structural/calendar/profile updates to Cloudflare DO
+  // 2. Persist locally immediately & debounce push to Cloudflare DO
   useEffect(() => {
-    const full = buildFullState();
-    savePersistedState(full);
-    if (!cloudHydratedRef.current || suppressCloudPushRef.current) return;
+    const payload = buildCurrentPayload();
+    savePersistedState(payload);
 
+    if (suppressCloudPushRef.current) return;
     setCloudStatus('syncing');
-    const timer = window.setTimeout(() => {
-      void pushCloudHouseholdState(householdId, full).then((ok) => {
+
+    const handle = window.setTimeout(() => {
+      void pushCloudHouseholdState(householdId, payload).then((ok) => {
         setCloudStatus(ok ? 'synced' : 'offline');
       });
-    }, 180);
-    return () => window.clearTimeout(timer);
-    // Intentionally excludes per-second timer ticks (handled by lightweight checkpoint below)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    profiles,
-    activeProfileId,
-    sessionMode,
-    activeMediaApp,
-    mediaConfig,
-    exerciseLogs,
-    soundEnabled,
-    voiceEnabled,
-    oledShiftEnabled,
-    sessionChosen,
-    selectedProgramIndex,
-    exerciseIdx,
-    currentSet,
-    guideMode,
-    timerPhase,
-    stageFullscreen,
-    householdId,
-  ]);
+    }, 350);
 
-  // 3. Flush active timer checkpoint in real time every 2s while running + on pagehide/beforeunload
-  useEffect(() => {
-    const cp = buildCheckpoint();
-    savePersistedState(buildFullState());
+    return () => window.clearTimeout(handle);
+  }, [buildCurrentPayload, householdId]);
 
-    const handleUnload = () => {
-      pushTrainingCheckpoint(householdId, cp, true);
-    };
-    window.addEventListener('pagehide', handleUnload);
-    window.addEventListener('beforeunload', handleUnload);
-
-    let intervalId: number | undefined;
-    if (timerRunning) {
-      intervalId = window.setInterval(() => {
-        pushTrainingCheckpoint(householdId, buildCheckpoint(), false);
-      }, 2000);
-    }
-
-    return () => {
-      window.removeEventListener('pagehide', handleUnload);
-      window.removeEventListener('beforeunload', handleUnload);
-      if (intervalId) window.clearInterval(intervalId);
-    };
-  }, [buildCheckpoint, buildFullState, householdId, timerRunning]);
-
-  useEffect(() => {
-    if (!statusBanner) return;
-    const t = window.setTimeout(() => setStatusBanner(null), 4500);
-    return () => window.clearTimeout(t);
-  }, [statusBanner]);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const announceExerciseDemo = useCallback(
-    (ex = activeExercise) => {
-      if (sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id) {
-        speakCoach(
-          `Watch form demo for ${ex.name}. ${partnerAProfile.name}: ${ex.partnerA.exerciseName}, ${ex.partnerA.reps}, suggested ${ex.partnerA.suggestedWeight}. ${partnerBProfile.name}: ${ex.partnerB.exerciseName}, ${ex.partnerB.reps}, suggested ${ex.partnerB.suggestedWeight}.`,
-          voiceEnabled,
-        );
-      } else {
-        speakCoach(
-          `Watch form demo for ${ex.name}. ${ex.setsCount} sets of ${ex.repsLabel}, suggested ${ex.suggestedWeight}.`,
-          voiceEnabled,
-        );
-      }
-    },
-    [
-      activeExercise,
-      partnerAProfile.id,
-      partnerAProfile.name,
-      partnerBProfile.id,
-      partnerBProfile.name,
-      sessionMode,
-      voiceEnabled,
-    ],
-  );
-
-  const syncExerciseTimers = useCallback((demoSec: number, restSec: number) => {
-    setTimerRunning(false);
-    setTimerPhase('demo');
-    setDemoLeft(demoSec);
-    setWorkElapsed(0);
-    setRestDuration(restSec);
-    setRestLeft(restSec);
-  }, []);
-
-  const advanceAfterRest = useCallback(() => {
-    if (currentSet < activeExercise.setsCount) {
-      const nextSet = currentSet + 1;
-      setCurrentSet(nextSet);
-      setWorkElapsed(0);
-      setRestLeft(restDuration);
-      setTimerPhase('work');
-      setTimerRunning(false);
-      playTone('work', soundEnabled);
-      speakCoach(
-        `Rest complete. Ready for Set ${nextSet} of ${activeExercise.setsCount}. Click Start Set when ready.`,
-        voiceEnabled,
-      );
-    } else {
-      const len = activeDayExercises.length;
-      const nextIdx = (exerciseIdx + 1) % len;
-      const nextEx = activeDayExercises[nextIdx];
-      setExerciseIdx(nextIdx);
-      setCurrentSet(1);
-      setDemoLeft(nextEx.demoSeconds);
-      setWorkElapsed(0);
-      setRestDuration(nextEx.restSeconds);
-      setRestLeft(nextEx.restSeconds);
-      setTimerPhase('demo');
-      setTimerRunning(false);
-      playTone('complete', soundEnabled);
-      speakCoach(`All sets done! Next workout: ${nextEx.name}.`, voiceEnabled);
-    }
-  }, [
-    activeDayExercises,
-    activeExercise.setsCount,
-    currentSet,
-    exerciseIdx,
-    restDuration,
-    soundEnabled,
-    voiceEnabled,
-  ]);
-
-  // Countdown tick for Demo (10s) and adjustable Relax/Rest countdown; Work counts up at user's own pace
+  // Fast checkpoint push during active countdowns (every 4s while running + on pagehide)
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
-      if (timerPhase === 'demo') {
-        setDemoLeft((prev) => {
-          if (prev <= 4 && prev > 1) {
-            playTone('tick', soundEnabled);
-          }
-          if (prev > 1) return prev - 1;
-          playTone('work', soundEnabled);
-          speakCoach(
-            `Start your ${activeExercise.repsLabel}! Click Done Set when finished.`,
-            voiceEnabled,
-          );
-          setWorkElapsed(0);
-          setTimerPhase('work');
-          return 0;
-        });
-      } else if (timerPhase === 'work') {
-        setWorkElapsed((prev) => prev + 1);
-      } else {
-        setRestLeft((prev) => {
-          if (prev <= 4 && prev > 1) {
-            playTone('tick', soundEnabled);
-          }
-          if (prev > 1) return prev - 1;
-          advanceAfterRest();
-          return restDuration;
-        });
+      const cp = latestCloudPayloadRef.current?.activeTraining;
+      if (cp) {
+        void pushTrainingCheckpoint(householdId, cp);
       }
-    }, 1000);
+    }, 4000);
     return () => window.clearInterval(id);
-  }, [
-    activeExercise.repsLabel,
-    advanceAfterRest,
-    restDuration,
-    soundEnabled,
-    timerPhase,
-    timerRunning,
-    voiceEnabled,
-  ]);
+  }, [householdId, timerRunning]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (latestCloudPayloadRef.current) {
+        savePersistedState(latestCloudPayloadRef.current);
+        void pushTrainingCheckpoint(householdId, latestCloudPayloadRef.current.activeTraining);
+      }
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, [householdId]);
+
+  // Live clock
+  useEffect(() => {
+    const id = window.setInterval(() => setNowDate(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const rollingSlots = useMemo(
+    () => getRollingPlanSlots(FIVE_DAY_PROGRAM, activeProfile),
+    [activeProfile],
+  );
+
+  const syncExerciseTimers = (newDemoSeconds: number, newRestSeconds: number) => {
+    setTimerRunning(false);
+    setTimerPhase('work');
+    setDemoLeft(newDemoSeconds);
+    setWorkElapsed(0);
+    setRestDuration(newRestSeconds);
+    setRestLeft(newRestSeconds);
+  };
+
+  const announceWorkoutStart = useCallback(
+    (ex: ExerciseItem, setNum: number) => {
+      speakCoach(
+        `Set ${setNum}. ${ex.name}. ${ex.repsLabel}. Suggested ${ex.suggestedWeight}.`,
+        voiceEnabled,
+      );
+    },
+    [voiceEnabled],
+  );
 
   const selectDay = (programIdx: number) => {
     const targetDay = FIVE_DAY_PROGRAM[programIdx] ?? FIVE_DAY_PROGRAM[0];
     const targetExercises =
       targetDay.isOptional && day6Queue.items.length > 0
-        ? day6Queue.items.map((i) => i.exercise)
+        ? day6Queue.items.map((item) => item.exercise)
         : targetDay.exercises;
     const firstEx = targetExercises[0];
     setSelectedProgramIndex(programIdx);
     setExerciseIdx(0);
     setCurrentSet(1);
-    setStageFullscreen(false);
+    setActiveTurnPartner('A');
     stopCoachSpeech();
     syncExerciseTimers(firstEx.demoSeconds, firstEx.restSeconds);
   };
 
-  const stepExercise = (delta: number) => {
+  const jumpToWorkoutIndex = (targetIdx: number) => {
     const len = activeDayExercises.length;
-    const nextIdx = (exerciseIdx + delta + len) % len;
-    const nextEx = activeDayExercises[nextIdx];
-    setExerciseIdx(nextIdx);
+    const bounded = ((targetIdx % len) + len) % len;
+    const targetEx = activeDayExercises[bounded];
+    setExerciseIdx(bounded);
     setCurrentSet(1);
+    setActiveTurnPartner('A');
+    syncExerciseTimers(targetEx.demoSeconds, targetEx.restSeconds);
+  };
 
-    if (timerRunning) {
-      setTimerPhase('demo');
-      setDemoLeft(nextEx.demoSeconds);
-      setWorkElapsed(0);
-      setRestDuration(nextEx.restSeconds);
-      setRestLeft(nextEx.restSeconds);
-      if (guideMode === 'photo') setGuideMode('video');
-      setStageFullscreen(true);
-      playTone('demo', soundEnabled);
-      announceExerciseDemo(nextEx);
-    } else {
-      syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
-    }
+  const stepExercise = (delta: number) => {
+    jumpToWorkoutIndex(exerciseIdx + delta);
   };
 
   const getSessionTargetIds = useCallback(
@@ -577,7 +450,7 @@ export function App() {
       setsCompleted: number,
       markFullWorkoutDone: boolean,
       weightsByProfile?: Record<string, string>,
-    ) => {
+    ): boolean => {
       const todayISO = getTodayISO();
       const targetIds = getSessionTargetIds();
       const nowIso = new Date().toISOString();
@@ -585,9 +458,8 @@ export function App() {
 
       const newLogs: ExerciseCompletionLog[] = targetIds.map((pid) => {
         const prof = profiles.find((p) => p.id === pid) ?? activeProfile;
-        const role: 'solo' | 'A' | 'B' =
-          sessionMode === 'together' ? (pid === partnerBProfile.id ? 'B' : 'A') : 'solo';
-        const cals = estimateExerciseCalories(activeExercise, prof.currentWeightKg, role);
+        // Together mode performs the same unified exercise rotating turns during rest
+        const cals = estimateExerciseCalories(activeExercise, prof.currentWeightKg, 'solo');
         return {
           id: `ex-${todayISO}-${pid}-${activeExercise.id}`,
           dateISO: todayISO,
@@ -630,7 +502,6 @@ export function App() {
         void pushExerciseCompletionLog(householdId, item);
       }
 
-      // Check if finishing this exercise completes all exercises in today's workout day
       if (markFullWorkoutDone || setsCompleted >= activeExercise.setsCount) {
         const doneIdsForActive = new Set(
           exerciseLogs
@@ -666,9 +537,10 @@ export function App() {
             totalCount: activeDayExercises.length,
             calories: dayCals,
           });
-          setFeedbackModalOpen(true);
+          return true;
         }
       }
+      return false;
     },
     [
       activeDay,
@@ -679,23 +551,21 @@ export function App() {
       exerciseLogs,
       getSessionTargetIds,
       householdId,
-      partnerBProfile.id,
       profiles,
       selectedProgramIndex,
-      sessionMode,
       workElapsed,
     ],
   );
 
-  const handleDoneSet = useCallback(() => {
-    setSessionChosen(true);
+  // Unified Complete Set / Complete Workout action
+  const handleCompleteSetOrWorkout = useCallback(() => {
     const finishedExercise = currentSet >= activeExercise.setsCount;
+    if (sessionMode === 'together') {
+      setActiveTurnPartner((prev) => (prev === 'A' ? 'B' : 'A'));
+    }
 
     if (finishedExercise) {
-      // Prompt user to pick/confirm weights used on the final set before marking workout Done
       setTimerRunning(false);
-      setStageFullscreen(false);
-      setPendingRestAfterWeightLog(true);
       setLogWeightsModalOpen(true);
       return;
     }
@@ -704,169 +574,196 @@ export function App() {
     setTimerPhase('rest');
     setRestLeft(restDuration);
     setTimerRunning(true);
-    setStageFullscreen(false);
     playTone('rest', soundEnabled);
-    speakCoach(`Set ${currentSet} saved! Rest for ${restDuration} seconds.`, voiceEnabled);
+    speakCoach(
+      sessionMode === 'together'
+        ? `Set ${currentSet} complete! Switch turns and rest ${restDuration} seconds.`
+        : `Set ${currentSet} complete! Rest ${restDuration} seconds.`,
+      voiceEnabled,
+    );
   }, [
     activeExercise.setsCount,
     currentSet,
     persistCompletedExercise,
     restDuration,
+    sessionMode,
     soundEnabled,
     voiceEnabled,
   ]);
 
-  const handleDoneWorkoutNow = useCallback(() => {
-    setSessionChosen(true);
+  const handleFinishWholeWorkoutNow = useCallback(() => {
     setTimerRunning(false);
-    setStageFullscreen(false);
-    setPendingRestAfterWeightLog(false);
     setLogWeightsModalOpen(true);
   }, []);
 
   const handleSaveExerciseWeights = useCallback(
     (weightsByProfileId: Record<string, string>) => {
-      persistCompletedExercise(activeExercise.setsCount, true, weightsByProfileId);
+      const finishedDay = persistCompletedExercise(
+        activeExercise.setsCount,
+        true,
+        weightsByProfileId,
+      );
       setLogWeightsModalOpen(false);
-      setStatusBanner(`${activeExercise.name} marked Done (${Object.values(weightsByProfileId).join(' / ')})`);
+      playTone('complete', soundEnabled);
 
-      if (pendingRestAfterWeightLog) {
-        setTimerPhase('rest');
-        setRestLeft(restDuration);
-        setTimerRunning(true);
-        playTone('rest', soundEnabled);
-        speakCoach(
-          `${activeExercise.name} marked done! Rest for ${restDuration} seconds.`,
-          voiceEnabled,
-        );
-      } else {
-        playTone('complete', soundEnabled);
-        speakCoach(`${activeExercise.name} marked done!`, voiceEnabled);
-        const len = activeDayExercises.length;
-        if (exerciseIdx + 1 < len) {
-          const nextEx = activeDayExercises[exerciseIdx + 1];
-          setExerciseIdx(exerciseIdx + 1);
-          setCurrentSet(1);
-          syncExerciseTimers(nextEx.demoSeconds, nextEx.restSeconds);
-        }
+      if (finishedDay) {
+        setFeedbackModalOpen(true);
+        speakCoach(`Day ${activeDay.dayNumber} complete! Amazing discipline today.`, voiceEnabled);
+        return;
       }
-      setPendingRestAfterWeightLog(false);
+
+      const nextEx =
+        exerciseIdx + 1 < activeDayExercises.length ? activeDayExercises[exerciseIdx + 1] : undefined;
+      const weightSummary = Object.values(weightsByProfileId).filter(Boolean).join(' / ');
+      const exCals = estimateExerciseCalories(activeExercise, activeProfile.currentWeightKg, 'solo');
+
+      setWorkoutCelebration({
+        exerciseName: activeExercise.name,
+        weightLabel: weightSummary,
+        caloriesBurned: exCals,
+        workoutNumber: exerciseIdx + 1,
+        totalWorkouts: activeDayExercises.length,
+        nextExerciseName: nextEx?.name,
+        advanceOnClose: Boolean(nextEx),
+      });
+      speakCoach(
+        `${activeExercise.name} crushed! ${nextEx ? `Up next: ${nextEx.name}.` : ''}`,
+        voiceEnabled,
+      );
     },
     [
+      activeDay.dayNumber,
       activeDayExercises,
-      activeExercise.name,
-      activeExercise.setsCount,
+      activeExercise,
+      activeProfile.currentWeightKg,
       exerciseIdx,
-      pendingRestAfterWeightLog,
       persistCompletedExercise,
-      restDuration,
       soundEnabled,
-      syncExerciseTimers,
       voiceEnabled,
     ],
   );
 
-  const handlePrimaryAction = useCallback(() => {
-    setSessionChosen(true);
+  const handleCloseWorkoutCelebration = () => {
+    const cel = workoutCelebration;
+    setWorkoutCelebration(null);
+    if (cel?.advanceOnClose && exerciseIdx + 1 < activeDayExercises.length) {
+      jumpToWorkoutIndex(exerciseIdx + 1);
+    }
+  };
 
-    if (timerRunning && timerPhase === 'demo') {
-      // Skip remaining demo straight into lifting
-      setDemoLeft(0);
-      setWorkElapsed(0);
+  const advanceAfterRest = useCallback(() => {
+    const len = activeDayExercises.length;
+    if (currentSet < activeExercise.setsCount) {
+      const nextSet = currentSet + 1;
+      setCurrentSet(nextSet);
       setTimerPhase('work');
+      setWorkElapsed(0);
+      setRestLeft(restDuration);
+      setTimerRunning(true);
       playTone('work', soundEnabled);
-      speakCoach(
-        `Start your ${activeExercise.repsLabel}. Click Done Set when finished.`,
-        voiceEnabled,
-      );
-      return;
-    }
-
-    if (timerRunning && timerPhase === 'work') {
-      handleDoneSet();
-      return;
-    }
-
-    if (timerPhase === 'rest') {
-      // Skip rest -> advance to next set and open fullscreen ready
-      advanceAfterRest();
-      return;
-    }
-
-    // Idle / Ready -> Start Set (show demo first if Set 1 & demoLeft > 0, else go straight to lifting)
-    if (guideMode === 'photo') {
-      setGuideMode('video');
-    }
-    setStageFullscreen(true);
-    setTimerRunning(true);
-    if (timerPhase === 'demo' && demoLeft > 0 && currentSet === 1) {
-      playTone('demo', soundEnabled);
-      announceExerciseDemo(activeExercise);
+      speakCoach(`Rest complete! Start Set ${nextSet} of ${activeExercise.name}.`, voiceEnabled);
+    } else if (exerciseIdx + 1 < len) {
+      const nextIdx = exerciseIdx + 1;
+      const nextEx = activeDayExercises[nextIdx];
+      setExerciseIdx(nextIdx);
+      setCurrentSet(1);
+      setTimerPhase('work');
+      setDemoLeft(nextEx.demoSeconds);
+      setWorkElapsed(0);
+      setRestDuration(nextEx.restSeconds);
+      setRestLeft(nextEx.restSeconds);
+      setTimerRunning(true);
+      playTone('work', soundEnabled);
+      announceWorkoutStart(nextEx, 1);
     } else {
-      setTimerPhase('work');
-      setWorkElapsed(0);
-      playTone('work', soundEnabled);
-      speakCoach(
-        `Set ${currentSet}. ${activeExercise.repsLabel}. Click Done Set when finished.`,
-        voiceEnabled,
-      );
+      setTimerRunning(false);
     }
   }, [
-    activeExercise,
-    advanceAfterRest,
-    announceExerciseDemo,
+    activeDayExercises,
+    activeExercise.name,
+    activeExercise.setsCount,
+    announceWorkoutStart,
     currentSet,
-    demoLeft,
-    guideMode,
-    handleDoneSet,
+    exerciseIdx,
+    restDuration,
     soundEnabled,
-    timerPhase,
-    timerRunning,
     voiceEnabled,
   ]);
 
-  const handleResetTimers = () => {
+  const handleStartOrNextSet = useCallback(() => {
+    if (timerPhase === 'rest') {
+      advanceAfterRest();
+      return;
+    }
+    setTimerPhase('work');
+    setTimerRunning(true);
+    playTone('work', soundEnabled);
+    announceWorkoutStart(activeExercise, currentSet);
+  }, [activeExercise, advanceAfterRest, announceWorkoutStart, currentSet, soundEnabled, timerPhase]);
+
+  const handlePauseOrResume = useCallback(() => {
+    if (timerRunning) {
+      setTimerRunning(false);
+      stopCoachSpeech();
+    } else if (timerPhase === 'rest') {
+      setTimerRunning(true);
+    } else {
+      setTimerPhase('rest');
+      setRestLeft(restDuration);
+      setTimerRunning(true);
+      playTone('rest', soundEnabled);
+    }
+  }, [restDuration, soundEnabled, timerPhase, timerRunning]);
+
+  const handleStopAndReset = useCallback(() => {
     stopCoachSpeech();
-    setStageFullscreen(false);
-    syncExerciseTimers(activeExercise.demoSeconds, activeExercise.restSeconds);
-  };
+    setTimerRunning(false);
+    setTimerPhase('work');
+    setWorkElapsed(0);
+    setRestLeft(restDuration);
+  }, [restDuration]);
+
+  // Active Countdown / Elapsed Interval
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      if (timerPhase === 'work') {
+        setWorkElapsed((prev) => prev + 1);
+      } else if (timerPhase === 'rest') {
+        setRestLeft((prev) => {
+          if (prev <= 1) {
+            playTone('complete', soundEnabled);
+            window.setTimeout(() => advanceAfterRest(), 20);
+            return 0;
+          }
+          if (prev <= 4) playTone('tick', soundEnabled);
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [advanceAfterRest, soundEnabled, timerPhase, timerRunning]);
 
   const handleAdjustRest = (delta: number) => {
-    const next = Math.max(15, Math.min(300, restDuration + delta));
-    setRestDuration(next);
-    if (!timerRunning || timerPhase !== 'rest') {
-      setRestLeft(next);
-    } else {
-      setRestLeft((prev) => Math.max(5, prev + delta));
-    }
+    const nextDur = Math.max(15, Math.min(240, restDuration + delta));
+    setRestDuration(nextDur);
+    setRestLeft((prev) => Math.max(15, Math.min(240, prev + delta)));
   };
 
-  const handleSessionStartChoice = (mode: SessionMode, profileId?: string) => {
-    setSessionMode(mode);
-    setSessionChosen(true);
-    if (profileId) {
-      setActiveProfileId(profileId);
-      const chosen = profiles.find((p) => p.id === profileId);
-      if (chosen) {
-        selectDay(chosen.programCursor);
-      }
-    }
-    setSessionModalOpen(false);
+  // Start Today's Workout -> Navigate to Page 3 (Focused Workout Interface)
+  const handleStartDayWorkout = () => {
+    setScreen('workout');
+    setMusicMinimized(true);
+    setTimerPhase('work');
+    setWorkElapsed(0);
+    setTimerRunning(true);
+    playTone('work', soundEnabled);
+    announceWorkoutStart(activeExercise, currentSet);
   };
 
-  const handleLogRest = (target: 'all' | string) => {
-    setProfiles((prev) => logRestDayForProfiles(prev, target));
-    setRestModalOpen(false);
-    const label =
-      target === 'all'
-        ? 'Household rest day saved to Cloudflare'
-        : `${profiles.find((p) => p.id === target)?.name ?? 'User'} rest day saved`;
-    setStatusBanner(label);
-  };
-
+  // Complete Day manually -> Opens Full-Day Celebration Screen
   const handleCompleteDay = () => {
     const targetIds = getSessionTargetIds();
-
     const updated = completeWorkoutDayForProfiles(
       profiles,
       FIVE_DAY_PROGRAM,
@@ -874,9 +771,6 @@ export function App() {
       targetIds,
     );
     setProfiles(updated);
-    playTone('complete', soundEnabled);
-    speakCoach(`Day ${activeDay.dayNumber} completed and saved. Great session!`, voiceEnabled);
-
     const dayCals = estimateDayCalories(
       activeDay,
       activeProfile.currentWeightKg,
@@ -886,174 +780,119 @@ export function App() {
       dayIndex: selectedProgramIndex,
       dayNumber: activeDay.dayNumber,
       dayTitle: activeDay.shortTitle,
-      doneCount: activeDay.exercises.length,
-      totalCount: activeDay.exercises.length,
+      doneCount: todayDoneCount || activeDayExercises.length,
+      totalCount: activeDayExercises.length,
       calories: dayCals,
     });
     setFeedbackModalOpen(true);
-
-    const coreCount = FIVE_DAY_PROGRAM.filter((d) => !d.isOptional).length;
-    const nextIdx = activeDay.isOptional
-      ? activeProfile.programCursor
-      : (selectedProgramIndex + 1) % coreCount;
-    selectDay(nextIdx);
-    setStatusBanner(`Day ${activeDay.dayNumber} (${activeDay.shortTitle}) marked Done`);
+    playTone('complete', soundEnabled);
+    speakCoach(`Day ${activeDay.dayNumber} completed! Outstanding work today.`, voiceEnabled);
   };
 
-  const handleSaveWorkoutFeedback = (feeling: WorkoutFeeling, note?: string) => {
-    if (completedDaySummary) {
-      const targetIds = getSessionTargetIds();
-      setProfiles((prev) =>
-        completeWorkoutDayForProfiles(
-          prev,
-          FIVE_DAY_PROGRAM,
-          completedDaySummary.dayIndex,
-          targetIds,
-          new Date(),
-          { feeling, note },
-        ),
-      );
-      setStatusBanner(`Day ${completedDaySummary.dayNumber} feedback saved (${feeling.replace('_', ' ')})`);
+  const handleSaveDayFeedback = (feeling: WorkoutFeeling, note?: string) => {
+    if (!completedDaySummary) {
+      setFeedbackModalOpen(false);
+      return;
     }
+    const targetIds = getSessionTargetIds();
+    const updated = completeWorkoutDayForProfiles(
+      profiles,
+      FIVE_DAY_PROGRAM,
+      completedDaySummary.dayIndex,
+      targetIds,
+      new Date(),
+      { feeling, note },
+    );
+    setProfiles(updated);
     setFeedbackModalOpen(false);
+    setTimerRunning(false);
+    setScreen('home');
+
+    const nextIdx = activeDay.isOptional
+      ? selectedProgramIndex
+      : (selectedProgramIndex + 1) % FIVE_DAY_PROGRAM.filter((d) => !d.isOptional).length;
+    selectDay(nextIdx);
   };
 
-  const rollingSlots = useMemo(
-    () => getRollingPlanSlots(FIVE_DAY_PROGRAM, activeProfile),
-    [activeProfile],
-  );
+  const handleLogRest = (target: 'all' | string) => {
+    const updated = logRestDayForProfiles(profiles, target);
+    setProfiles(updated);
+    setRestModalOpen(false);
+    setStatusBanner('Rest day logged — your 5-day program sequence stayed intact!');
+    speakCoach('Flexible rest day saved.', voiceEnabled);
+  };
 
-  const partnerOverlap = getEquipmentOverlap(
-    activeExercise.partnerA.equipment,
-    activeExercise.partnerB.equipment,
-  );
+  const handleSessionStartChoice = (mode: 'together' | 'solo', profileId: string) => {
+    setSessionMode(mode);
+    setActiveProfileId(profileId);
+    const chosen = profiles.find((p) => p.id === profileId) ?? profiles[0];
+    selectDay(chosen.programCursor);
+    setScreen('home');
+  };
 
-  // Samsung TV Remote / Keyboard 2D Spatial Navigation
+  // Samsung TV Remote / Arrow-Key Spatial Navigation
   useEffect(() => {
+    const anyModal =
+      restModalOpen ||
+      profileModalOpen ||
+      calendarModalOpen ||
+      muscleModalOpen ||
+      weightModalOpen ||
+      feedbackModalOpen ||
+      logWeightsModalOpen ||
+      Boolean(workoutCelebration);
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'Backspace') {
-        const tag = (document.activeElement as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT') return;
-        if (calendarModalOpen) {
-          setCalendarModalOpen(false);
-          return;
-        }
-        if (muscleModalOpen) {
-          setMuscleModalOpen(false);
-          return;
-        }
-        if (weightModalOpen) {
-          setWeightModalOpen(false);
-          return;
-        }
-        if (feedbackModalOpen) {
-          setFeedbackModalOpen(false);
-          return;
-        }
-        if (logWeightsModalOpen) {
-          setLogWeightsModalOpen(false);
-          return;
-        }
-        if (restModalOpen) {
-          setRestModalOpen(false);
-          return;
-        }
-        if (profileModalOpen) {
-          setProfileModalOpen(false);
-          return;
-        }
-        if (sessionModalOpen) {
-          setSessionModalOpen(false);
-          return;
-        }
-        if (stageFullscreen) {
-          setStageFullscreen(false);
-          return;
-        }
+      if (anyModal) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        const root = shellRef.current;
+        if (!root) return;
+        e.preventDefault();
+        const dir: Direction =
+          e.key === 'ArrowUp'
+            ? 'up'
+            : e.key === 'ArrowDown'
+              ? 'down'
+              : e.key === 'ArrowLeft'
+                ? 'left'
+                : 'right';
+        const next = findNextSpatialFocusable(
+          document.activeElement as HTMLElement | null,
+          dir,
+          root,
+        );
+        next?.focus();
+      } else if (e.key === 'MediaPlayPause' && screen === 'workout') {
+        e.preventDefault();
+        handleStartOrNextSet();
       }
-
-      if (
-        e.key === ' ' ||
-        e.key === 'MediaPlayPause' ||
-        e.key === 'MediaPlay' ||
-        e.key === 'MediaPause'
-      ) {
-        const tag = (document.activeElement as HTMLElement | null)?.tagName;
-        if (tag !== 'INPUT' && tag !== 'BUTTON') {
-          e.preventDefault();
-          handlePrimaryAction();
-          return;
-        }
-      }
-
-      const dirMap: Record<string, Direction | undefined> = {
-        ArrowUp: 'up',
-        ArrowDown: 'down',
-        ArrowLeft: 'left',
-        ArrowRight: 'right',
-      };
-      const dir = dirMap[e.key];
-      if (!dir) return;
-
-      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (activeTag === 'INPUT' && (dir === 'left' || dir === 'right')) return;
-
-      e.preventDefault();
-      const modalRoot = document.querySelector<HTMLElement>('.modal-backdrop');
-      const scope: ParentNode = modalRoot ?? shellRef.current ?? document;
-      const next = findNextSpatialFocusable(
-        document.activeElement as HTMLElement | null,
-        dir,
-        scope,
-      );
-      if (next) next.focus();
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     calendarModalOpen,
     feedbackModalOpen,
-    handlePrimaryAction,
+    handleStartOrNextSet,
     logWeightsModalOpen,
     muscleModalOpen,
     profileModalOpen,
     restModalOpen,
-    sessionModalOpen,
-    stageFullscreen,
+    screen,
     weightModalOpen,
+    workoutCelebration,
   ]);
 
+  // Derived stats, streaks & mini calendar
+  const streaks = useMemo(() => getStreaks(activeProfile), [activeProfile]);
+  const miniCalDays = useMemo(() => getMiniCalendarDays(activeProfile, 12), [activeProfile]);
   const activeStats = getWeeklyStats(activeProfile);
   const p1Stats = getWeeklyStats(partnerAProfile);
   const p2Stats = getWeeklyStats(partnerBProfile);
-
-  const equipTagText = formatEquipmentGroup(activeExercise.equipment);
-  const activeDayCalories = estimateDayCalories(
-    activeDay,
-    activeProfile.currentWeightKg,
-    activeProfile.id,
-  );
-  const activeExerciseCalories = estimateExerciseCalories(
-    activeExercise,
-    activeProfile.currentWeightKg,
-    sessionMode === 'together'
-      ? activeProfile.id === partnerBProfile.id
-        ? 'B'
-        : 'A'
-      : 'solo',
-  );
-  const partnerACalories = estimateExerciseCalories(
-    activeExercise,
-    partnerAProfile.currentWeightKg,
-    'A',
-  );
-  const partnerBCalories = estimateExerciseCalories(
-    activeExercise,
-    partnerBProfile.currentWeightKg,
-    'B',
-  );
   const weightCheckinStatus = isWeeklyWeightCheckinDue(partnerAProfile);
+
   const todayISO = getTodayISO();
   const completedTodayIds = useMemo(
     () =>
@@ -1071,574 +910,366 @@ export function App() {
   );
   const activeExerciseDoneToday = completedTodayIds.has(activeExercise.id);
   const todayDoneCount = activeDayExercises.filter((ex) => completedTodayIds.has(ex.id)).length;
+  const activeDayCalories = estimateDayCalories(
+    activeDay,
+    activeProfile.currentWeightKg,
+    activeProfile.id,
+  );
+  const activeExerciseCalories = estimateExerciseCalories(
+    activeExercise,
+    activeProfile.currentWeightKg,
+    'solo',
+  );
+  const lastLoggedWeight = exerciseLogs.find(
+    (l) => l.profileId === activeProfile.id && l.exerciseId === activeExercise.id && l.weightUsed,
+  )?.weightUsed;
 
-  const getLastWeightUsed = (profileId: string): string | undefined =>
-    exerciseLogs.find(
-      (l) => l.profileId === profileId && l.exerciseId === activeExercise.id && l.weightUsed,
-    )?.weightUsed;
-
-  const partnerALastWeight = getLastWeightUsed(partnerAProfile.id);
-  const partnerBLastWeight = getLastWeightUsed(partnerBProfile.id);
-
+  const extractBaseWeight = (s: string) => s.split('(')[0].trim();
   const initialWeightsForModal = useMemo(() => {
-    const extractBase = (s: string) => s.split('(')[0].trim();
+    const getLastFor = (pid: string) =>
+      exerciseLogs.find((l) => l.profileId === pid && l.exerciseId === activeExercise.id && l.weightUsed)
+        ?.weightUsed;
     return {
       [partnerAProfile.id]:
-        partnerALastWeight ??
-        extractBase(
-          sessionMode === 'together'
-            ? activeExercise.partnerA.suggestedWeight
-            : activeExercise.suggestedWeight,
-        ),
+        getLastFor(partnerAProfile.id) ?? extractBaseWeight(activeExercise.suggestedWeight),
       [partnerBProfile.id]:
-        partnerBLastWeight ?? extractBase(activeExercise.partnerB.suggestedWeight),
+        getLastFor(partnerBProfile.id) ?? extractBaseWeight(activeExercise.suggestedWeight),
     };
   }, [
-    activeExercise.partnerA.suggestedWeight,
-    activeExercise.partnerB.suggestedWeight,
+    activeExercise.id,
     activeExercise.suggestedWeight,
-    partnerALastWeight,
+    exerciseLogs,
     partnerAProfile.id,
-    partnerBLastWeight,
     partnerBProfile.id,
-    sessionMode,
   ]);
 
+  const clockText = formatClock(nowDate);
+  const dateText = formatDateLabel(nowDate);
+  const equipTagText = formatEquipmentGroup(activeExercise.equipment);
   const anyModalOpen =
-    sessionModalOpen ||
     restModalOpen ||
     profileModalOpen ||
     calendarModalOpen ||
     muscleModalOpen ||
     weightModalOpen ||
     feedbackModalOpen ||
-    logWeightsModalOpen;
+    logWeightsModalOpen ||
+    Boolean(workoutCelebration);
 
   return (
-    <div
-      ref={shellRef}
-      className={`tv-shell ${oledShiftEnabled ? 'oled-shift' : ''} ${
-        anyModalOpen ? 'modal-active' : ''
-      } ${stageFullscreen ? 'stage-fullscreen' : ''}`}
-    >
-      {/* Top Bar */}
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="brand-mark">MyGym TV</div>
+    <div ref={shellRef} className={`tv-viewport ${anyModalOpen ? 'modal-active' : ''}`}>
+      {/* PAGE 1: LANDING SCREEN (Always asks who is training on open) */}
+      {screen === 'landing' && (
+        <LandingScreen
+          profiles={profiles}
+          nextDay={activeDay}
+          clockText={clockText}
+          dateText={dateText}
+          onSelectSession={handleSessionStartChoice}
+          onOpenProfiles={() => setProfileModalOpen(true)}
+        />
+      )}
 
-          <div className="profile-group" role="group" aria-label="User Profiles">
-            {profiles.map((p) => (
+      {/* PAGE 2: CLEAN HOME HUB */}
+      {screen === 'home' && (
+        <div className="tv-screen" aria-label="MyGym TV Home Hub">
+          <header className="top-bar">
+            <div className="streak-group">
               <button
-                key={p.id}
-                className={`profile-chip ${activeProfile.id === p.id ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveProfileId(p.id);
-                  if (sessionMode === 'solo') {
-                    selectDay(p.programCursor);
-                  }
-                }}
+                type="button"
+                className="nav-step-btn"
+                onClick={() => setScreen('landing')}
+                title="Switch who is training"
               >
-                <img src={p.avatarUrl} alt={p.name} />
-                <span>{p.name}</span>
+                Switch User
               </button>
-            ))}
-          </div>
-
-          <div className="mode-toggle" role="group" aria-label="Session Mode">
-            <button
-              className={`mode-btn ${sessionMode === 'together' ? 'active' : ''}`}
-              onClick={() => setSessionMode('together')}
-            >
-              Together
-            </button>
-            <button
-              className={`mode-btn ${sessionMode === 'solo' ? 'active' : ''}`}
-              onClick={() => setSessionMode('solo')}
-            >
-              Solo
-            </button>
-          </div>
-        </div>
-
-        <div className="topbar-center">
-          <div className="today-pill">
-            <strong>
-              {rollingSlots.find((s) => s.programIndex === selectedProgramIndex)
-                ?.projectedDateLabel ?? `Day ${activeDay.dayNumber}`}
-            </strong>
-            <span>·</span>
-            <span>{activeDay.shortTitle}</span>
-          </div>
-
-          <button className="rest-action-btn" onClick={() => setCalendarModalOpen(true)}>
-            <span>Calendar</span>
-          </button>
-
-          <button className="rest-action-btn" onClick={() => setMuscleModalOpen(true)}>
-            <span>14/14 Muscles</span>
-          </button>
-
-          <button className="rest-action-btn" onClick={() => setWeightModalOpen(true)}>
-            {weightCheckinStatus.due && <span className="due-dot" title="Weekly weigh-in due" />}
-            <span>Weigh-In</span>
-          </button>
-
-          <button className="rest-action-btn" onClick={() => setRestModalOpen(true)}>
-            <span>Log Rest / Skip</span>
-          </button>
-
-          <button className="rest-action-btn" onClick={handleCompleteDay}>
-            <span>Complete Day</span>
-          </button>
-        </div>
-
-        <div className="topbar-right">
-          <span className={`cloud-sync-pill ${cloudStatus === 'syncing' ? 'syncing' : ''}`}>
-            {cloudStatus === 'synced'
-              ? 'Cloud Synced'
-              : cloudStatus === 'syncing'
-                ? 'Saving...'
-                : 'Local Cache'}
-          </span>
-          <button className="mini-pill-btn" onClick={() => setProfileModalOpen(true)}>
-            Edit Profiles
-          </button>
-          <button
-            className="mini-pill-btn"
-            onClick={() => setVoiceEnabled((v) => !v)}
-            aria-label="Toggle voice coach"
-          >
-            {voiceEnabled ? 'Voice On' : 'Voice Off'}
-          </button>
-          <button
-            className="mini-pill-btn"
-            onClick={() => setSoundEnabled((s) => !s)}
-            aria-label="Toggle timer chimes"
-          >
-            {soundEnabled ? 'Chime On' : 'Muted'}
-          </button>
-          <button
-            className="mini-pill-btn"
-            onClick={() => setOledShiftEnabled((s) => !s)}
-            title="OLED Pixel-Shift Guard"
-          >
-            {oledShiftEnabled ? 'OLED Safe' : 'Shift Off'}
-          </button>
-          <div className="clock">{clockText}</div>
-        </div>
-      </header>
-
-      {/* Main Split-Screen Workspace */}
-      <main className="workspace">
-        {/* Left Column: Active Exercise Stage + Rolling Plan */}
-        <section className="primary-col">
-          <div className={`stage-card ${stageFullscreen ? 'is-fullscreen' : ''}`}>
-            <div className="stage-bg-layer">
-              <img
-                className={`stage-photo ${guideMode !== 'photo' ? 'dimmed' : ''}`}
-                src={activeExercise.photoUrl}
-                alt={activeExercise.photoAlt}
-              />
-              <div className="stage-scrim" />
+              <div className="streak-pill">
+                <div className="streak-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.5 2.7-3.2 2.4 1.8 4 4.4 4 7.2A7 7 0 0 1 5 17c0-4.2 3.1-7.8 7-15z" />
+                  </svg>
+                </div>
+                <div className="streak-meta">
+                  <span className="streak-label">Daily Streak</span>
+                  <span className="streak-val">{streaks.dailyStreak} Days</span>
+                </div>
+              </div>
+              <div className="streak-pill">
+                <div className="streak-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                    <path d="M4 22h16" />
+                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                  </svg>
+                </div>
+                <div className="streak-meta">
+                  <span className="streak-label">Weekly Streak</span>
+                  <span className="streak-val">{streaks.weeklyStreak} Weeks</span>
+                </div>
+              </div>
             </div>
 
-            {/* Stage Top */}
-            <div className="stage-top">
-              <div className="exercise-heading">
-                <div className="exercise-kicker">
-                  <span>
-                    Workout {exerciseIdx + 1} of {activeDayExercises.length} · Set {currentSet} of{' '}
-                    {activeExercise.setsCount} · {activeExercise.repsLabel}
-                  </span>
-                  {activeDay6Entry && (
-                    <span
-                      className={
-                        activeDay6Entry.origin === 'missed' ? 'catchup-tag' : 'optional-tag'
-                      }
+            <div className="clock-pill" aria-live="off">
+              <div className="clock-time">{clockText}</div>
+              <div className="clock-date">{dateText}</div>
+            </div>
+
+            <div className="profile-group">
+              <span
+                className={`cloud-pill ${cloudStatus === 'synced' ? 'ok' : ''}`}
+                title="Cloudflare Durable Object Sync"
+              >
+                {cloudStatus === 'synced'
+                  ? 'Synced'
+                  : cloudStatus === 'syncing'
+                    ? 'Saving...'
+                    : 'Local'}
+              </span>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => setWeightModalOpen(true)}
+              >
+                {weightCheckinStatus.due && <span className="due-dot" />}
+                Weigh-In
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={handleCompleteDay}
+              >
+                Complete Day
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => setProfileModalOpen(true)}
+              >
+                Profiles
+              </button>
+            </div>
+          </header>
+
+          <div className="home-main-grid">
+            {/* Left Sidebar: Compact Calendar + Goals + Gear */}
+            <aside className="side-col">
+              <section className="panel" aria-label="Workout and Missed Day Calendar">
+                <div className="panel-head">
+                  <span className="panel-title">Activity Calendar</span>
+                  <button
+                    type="button"
+                    className="panel-link-btn"
+                    onClick={() => setCalendarModalOpen(true)}
+                  >
+                    Full View
+                  </button>
+                </div>
+                <div className="cal-grid">
+                  {miniCalDays.map((tile) => (
+                    <div
+                      key={tile.dateISO}
+                      className={`cal-tile ${tile.status}`}
+                      title={`${tile.dateISO} · ${tile.status}`}
                     >
-                      {activeDay6Entry.origin === 'missed'
-                        ? `Catch-Up · Missed Day ${activeDay6Entry.sourceDayNumber}`
-                        : 'Optional Bonus'}
-                    </span>
-                  )}
-                  <span className="equipment-tag">{equipTagText}</span>
-                  <span className="calorie-tag">~{activeExerciseCalories} kcal</span>
-                  {activeExercise.targetMuscles.map((m, idx) => (
-                    <span
-                      key={m}
-                      className={`equipment-tag ${idx === 0 ? 'primary-muscle-tag' : ''}`}
-                    >
-                      {DISPLAY_MUSCLE_LABELS[m]}
-                    </span>
+                      <span>{tile.dayNum}</span>
+                    </div>
                   ))}
-                  {activeExerciseDoneToday && (
-                    <span className="conflict-badge">Done Today ✓</span>
-                  )}
-                  {timerRunning && timerPhase === 'demo' && (
-                    <span className="demo-phase-badge">
-                      Form Demo · {demoLeft}s before Work
-                    </span>
-                  )}
-                  {statusBanner && <span className="conflict-badge">{statusBanner}</span>}
                 </div>
-                <h1 className="exercise-title">{activeExercise.name}</h1>
-                <p className="exercise-cue-line">{activeExercise.cues[0]}</p>
+                <div className="cal-legend">
+                  <span className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--accent-sage)' }} />
+                    Lift
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--accent-blush)' }} />
+                    HIIT
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-dot" style={{ background: 'var(--ink-muted)' }} />
+                    Missed
+                  </span>
+                </div>
+              </section>
+
+              <section className="panel" aria-label="Goals and Home Equipment">
+                <div className="panel-head">
+                  <span className="panel-title">
+                    {sessionMode === 'together'
+                      ? `${partnerAProfile.name} & ${partnerBProfile.name}`
+                      : activeProfile.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="panel-link-btn"
+                    onClick={() => setMuscleModalOpen(true)}
+                  >
+                    14/14 Muscles
+                  </button>
+                </div>
+
+                {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
+                  <div className="home-goals-stack">
+                    <div className="home-goal-row">
+                      <span>{partnerAProfile.name}</span>
+                      <strong>
+                        {partnerAProfile.currentWeightKg} → {partnerAProfile.targetWeightKg} kg
+                      </strong>
+                    </div>
+                    <div className="stat-bar">
+                      <div
+                        className="stat-bar-fill"
+                        style={{
+                          width: `${p1Stats.weightProgressPct}%`,
+                          background: 'var(--btn-emerald)',
+                        }}
+                      />
+                    </div>
+                    <div className="home-goal-row">
+                      <span>{partnerBProfile.name}</span>
+                      <strong>
+                        {p2Stats.workoutsLast7Days}/{partnerBProfile.weeklyTargetDays} days
+                      </strong>
+                    </div>
+                    <div className="stat-bar">
+                      <div
+                        className="stat-bar-fill"
+                        style={{
+                          width: `${Math.max(12, (p2Stats.workoutsLast7Days / partnerBProfile.weeklyTargetDays) * 100)}%`,
+                          background: 'var(--btn-blue)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="home-goals-stack">
+                    <div className="home-goal-row">
+                      <span>
+                        {activeProfile.goalMode === 'lose_weight' ? 'Weight Goal' : 'Weekly Pace'}
+                      </span>
+                      <strong>
+                        {activeProfile.goalMode === 'lose_weight'
+                          ? `${activeProfile.currentWeightKg} → ${activeProfile.targetWeightKg} kg`
+                          : `${activeStats.workoutsLast7Days}/${activeProfile.weeklyTargetDays} days`}
+                      </strong>
+                    </div>
+                    <div className="stat-bar">
+                      <div
+                        className="stat-bar-fill"
+                        style={{
+                          width: `${activeStats.weightProgressPct}%`,
+                          background: 'var(--btn-emerald)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="equip-list" style={{ marginTop: 10 }}>
+                  <div className="equip-item">US Weight 105 lb Barbell &amp; DBs</div>
+                  <div className="equip-item">YOLEO 6-in-1 Bench &amp; Rack</div>
+                  <div className="equip-item">Home Treadmill</div>
+                </div>
+              </section>
+            </aside>
+
+            {/* Right Hero: Today's Highlighted Session + Launch CTA */}
+            <section className="home-hero-card" aria-label="Today's Workout Overview">
+              <div className="home-hero-top">
+                <div className="home-kicker-row">
+                  <span className="day-kicker">
+                    {activeDay.isOptional
+                      ? 'Optional Day 6 · Missed Catch-Up + Bonus'
+                      : `Up Next · Day ${activeDay.dayNumber}`}
+                  </span>
+                  <span className="spec-pill">
+                    {sessionMode === 'together'
+                      ? `Together · Rotate Turns on Rest`
+                      : `Solo · ${activeProfile.name}`}
+                  </span>
+                </div>
+
+                <h1 className="home-hero-title">
+                  Day {activeDay.dayNumber}: {activeDay.shortTitle}
+                </h1>
+                <p className="home-hero-sub">{activeDay.focus}</p>
+
+                <div className="workout-specs">
+                  <span className="spec-pill highlight">{activeDayExercises.length} Workouts</span>
+                  <span className="spec-pill">~{activeDay.estimatedMinutes} min</span>
+                  <span className="spec-pill">~{activeDayCalories} kcal</span>
+                  <span className="spec-pill">
+                    {todayDoneCount}/{activeDayExercises.length} Done Today
+                  </span>
+                </div>
               </div>
 
-              <div className="stage-top-right">
-                <div className="guide-switcher" role="group" aria-label="Visual Movement Guide Mode">
-                  <button
-                    className={`guide-btn ${guideMode === 'photo' ? 'active' : ''}`}
-                    onClick={() => setGuideMode('photo')}
-                  >
-                    Photo
-                  </button>
-                  <button
-                    className={`guide-btn ${guideMode === 'video' ? 'active' : ''}`}
-                    onClick={() => setGuideMode('video')}
-                  >
-                    Video + Muscles
-                  </button>
-                </div>
+              {statusBanner && <div className="home-banner-pill">{statusBanner}</div>}
 
-                <div className="exercise-nav-pills">
-                  {timerRunning && timerPhase === 'demo' && (
-                    <button className="mini-pill-btn active-pill" onClick={handlePrimaryAction}>
-                      Skip Demo → Lift Now
+              {/* Preview of Today's Workouts */}
+              <div className="home-workout-preview" aria-label="Workouts in today's session">
+                {activeDayExercises.map((ex, idx) => {
+                  const done = completedTodayIds.has(ex.id);
+                  const d6Meta = activeDay.isOptional ? day6Queue.items[idx] : undefined;
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      className={`preview-chip ${idx === exerciseIdx ? 'selected' : ''} ${
+                        done ? 'done' : ''
+                      }`}
+                      onClick={() => setExerciseIdx(idx)}
+                    >
+                      <span className="preview-num">{done ? '✓' : idx + 1}</span>
+                      <span className="preview-name">
+                        {ex.name}
+                        {d6Meta?.origin === 'missed'
+                          ? ` (Missed Day ${d6Meta.sourceDayNumber})`
+                          : ''}
+                      </span>
+                      <span className="preview-meta">
+                        {ex.setsCount}×{ex.repsLabel}
+                      </span>
                     </button>
-                  )}
-                  <button className="mini-pill-btn" onClick={handleDoneWorkoutNow}>
-                    {activeExerciseDoneToday ? 'Done ✓ · Next' : 'Done Workout ✓'}
-                  </button>
-                  <button
-                    className={`mini-pill-btn ${stageFullscreen ? 'active-pill' : ''}`}
-                    onClick={() => setStageFullscreen((fs) => !fs)}
-                  >
-                    {stageFullscreen ? 'Exit Fullscreen' : 'TV Fullscreen'}
-                  </button>
-                  <button className="mini-pill-btn" onClick={() => setSessionModalOpen(true)}>
-                    Session Mode
-                  </button>
-                </div>
+                  );
+                })}
               </div>
-            </div>
 
-            {/* Stage Middle Media Area */}
-            <div className="stage-center-media">
-              <ExerciseVideoGuide
-                active={guideMode === 'video'}
-                exerciseName={activeExercise.name}
-                targetMuscles={activeExercise.targetMuscles}
-                defaultVideoId={activeExercise.youtubeFormVideoId}
-                sessionMode={sessionMode}
-                selectedPartner={selectedPartner}
-                onSelectPartner={setSelectedPartner}
-                partnerAName={partnerAProfile.name}
-                partnerAExercise={activeExercise.partnerA.exerciseName}
-                partnerAVideoId={activeExercise.partnerA.youtubeVideoId}
-                partnerBName={partnerBProfile.name}
-                partnerBExercise={activeExercise.partnerB.exerciseName}
-                partnerBVideoId={activeExercise.partnerB.youtubeVideoId}
-              />
-            </div>
-
-            {/* Stage Bottom HUD */}
-            <div className="stage-bottom">
-              {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id && (
-                <div className="partner-split-grid">
-                  <button
-                    type="button"
-                    className={`partner-card partner-a ${
-                      selectedPartner === 'A' ? 'active-video' : ''
-                    }`}
-                    onClick={() => {
-                      setSelectedPartner('A');
-                      setGuideMode('video');
-                    }}
-                  >
-                    <div className="partner-card-left">
-                      <img src={partnerAProfile.avatarUrl} alt={partnerAProfile.name} />
-                      <div className="partner-card-meta">
-                        <div className="partner-who-row">
-                          <span className="partner-name">{partnerAProfile.name} Does</span>
-                          <span className="partner-sub">
-                            {activeExercise.partnerA.sets} · {activeExercise.partnerA.reps}
-                          </span>
-                        </div>
-                        <span className="partner-move-title">
-                          {activeExercise.partnerA.exerciseName}
-                        </span>
-                        <span className="partner-sub">
-                          {partnerALastWeight
-                            ? `Last: ${partnerALastWeight}`
-                            : `Suggested: ${activeExercise.partnerA.suggestedWeight}`}{' '}
-                          · ~{partnerACalories} kcal
-                        </span>
-                      </div>
-                    </div>
-                    <div className="partner-card-badges">
-                      <span
-                        className={`partner-watch-pill ${
-                          guideMode === 'video' && selectedPartner === 'A' ? 'is-live' : ''
-                        }`}
-                      >
-                        {guideMode === 'video' && selectedPartner === 'A'
-                          ? 'Showing Video'
-                          : 'Watch Video'}
-                      </span>
-                      <span className="partner-equip-pill">
-                        {formatEquipmentGroup(activeExercise.partnerA.equipment)}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`partner-card partner-b ${
-                      selectedPartner === 'B' ? 'active-video' : ''
-                    }`}
-                    onClick={() => {
-                      setSelectedPartner('B');
-                      setGuideMode('video');
-                    }}
-                  >
-                    <div className="partner-card-left">
-                      <img src={partnerBProfile.avatarUrl} alt={partnerBProfile.name} />
-                      <div className="partner-card-meta">
-                        <div className="partner-who-row">
-                          <span className="partner-name">{partnerBProfile.name} Does</span>
-                          <span className="partner-sub">
-                            {activeExercise.partnerB.sets} · {activeExercise.partnerB.reps}
-                          </span>
-                        </div>
-                        <span className="partner-move-title">
-                          {activeExercise.partnerB.exerciseName}
-                        </span>
-                        <span className="partner-sub">
-                          {partnerBLastWeight
-                            ? `Last: ${partnerBLastWeight}`
-                            : `Suggested: ${activeExercise.partnerB.suggestedWeight}`}{' '}
-                          · ~{partnerBCalories} kcal
-                        </span>
-                      </div>
-                    </div>
-                    <div className="partner-card-badges">
-                      <span
-                        className={`partner-watch-pill ${
-                          guideMode === 'video' && selectedPartner === 'B' ? 'is-live' : ''
-                        }`}
-                      >
-                        {guideMode === 'video' && selectedPartner === 'B'
-                          ? 'Showing Video'
-                          : 'Watch Video'}
-                      </span>
-                      <span className="partner-equip-pill">
-                        {partnerOverlap.length === 0
-                          ? formatEquipmentGroup(activeExercise.partnerB.equipment)
-                          : `Conflict: ${partnerOverlap.join(', ')}`}
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              )}
-
-              {/* Rep-Paced Set Box + Adjustable Relax/Rest Countdown + Done Set / Prev / Next Controls */}
-              <div className="timer-hud">
-                <div
-                  className={`timer-box ${
-                    timerRunning && timerPhase === 'demo'
-                      ? 'is-running-demo'
-                      : timerRunning && timerPhase === 'work'
-                        ? 'is-running-work'
-                        : ''
-                  }`}
+              {/* Giant Home Actions */}
+              <div className="home-cta-row">
+                <button
+                  type="button"
+                  className="action-btn btn-start home-start-btn"
+                  onClick={handleStartDayWorkout}
                 >
-                  <div className="timer-header">
-                    <span>
-                      {timerPhase === 'demo' && timerRunning
-                        ? 'Form Demo Countdown'
-                        : `Set ${currentSet} of ${activeExercise.setsCount}`}
-                    </span>
-                    <span>
-                      {timerPhase === 'demo' && timerRunning ? (
-                        'Watch Form'
-                      ) : timerRunning && timerPhase === 'work' ? (
-                        <span className="elapsed-badge">Elapsed {formatTimer(workElapsed)}</span>
-                      ) : (
-                        'Own Pace'
-                      )}
-                    </span>
-                  </div>
-                  <div className="timer-main-row">
-                    <div className="timer-value">
-                      {timerPhase === 'demo' && timerRunning
-                        ? formatTimer(demoLeft)
-                        : activeExercise.repsLabel}
-                    </div>
-                    <span className="rep-sub-meta">
-                      {activeExercise.suggestedWeight}
-                    </span>
-                  </div>
-                  <div className="timer-track">
-                    <div
-                      className="timer-fill work"
-                      style={{
-                        width:
-                          timerPhase === 'demo' && timerRunning
-                            ? `${(demoLeft / activeExercise.demoSeconds) * 100}%`
-                            : `${(currentSet / activeExercise.setsCount) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span>Start Day {activeDay.dayNumber} Workout</span>
+                </button>
 
-                <div
-                  className={`timer-box ${
-                    timerRunning && timerPhase === 'rest' ? 'is-running-rest' : ''
-                  }`}
+                <button
+                  type="button"
+                  className="action-btn btn-pause"
+                  onClick={() => setRestModalOpen(true)}
                 >
-                  <div className="timer-header">
-                    <span>Relax / Rest</span>
-                    <span>{timerRunning && timerPhase === 'rest' ? 'Resting' : 'Adjustable'}</span>
-                  </div>
-                  <div className="timer-main-row">
-                    <div className="timer-value">{formatTimer(restLeft)}</div>
-                    <div className="timer-adjust-group">
-                      <button
-                        className="timer-adjust-btn"
-                        onClick={() => handleAdjustRest(-15)}
-                        aria-label="Decrease rest timer 15 seconds"
-                      >
-                        -15s
-                      </button>
-                      <button
-                        className="timer-adjust-btn"
-                        onClick={() => handleAdjustRest(15)}
-                        aria-label="Increase rest timer 15 seconds"
-                      >
-                        +15s
-                      </button>
-                    </div>
-                  </div>
-                  <div className="timer-track">
-                    <div
-                      className="timer-fill rest"
-                      style={{ width: `${(restLeft / restDuration) * 100}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="stage-controls">
-                  <button
-                    className="btn-circle"
-                    onClick={() => stepExercise(-1)}
-                    aria-label="Previous workout"
-                    title="Previous workout"
-                  >
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.75"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <line x1="19" y1="12" x2="5" y2="12" />
-                      <polyline points="12 19 5 12 12 5" />
-                    </svg>
-                  </button>
-
-                  <button className="btn-primary-start" onClick={handlePrimaryAction}>
-                    {timerRunning && timerPhase === 'work' ? (
-                      <>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                        <span>Done Set</span>
-                      </>
-                    ) : timerRunning && timerPhase === 'demo' ? (
-                      <>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                          <polygon points="6,4 20,12 6,20" />
-                        </svg>
-                        <span>Start Lift</span>
-                      </>
-                    ) : timerPhase === 'rest' ? (
-                      <>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="13 17 18 12 13 7" />
-                          <polyline points="6 17 11 12 6 7" />
-                        </svg>
-                        <span>Skip Rest</span>
-                      </>
-                    ) : (
-                      <>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                          <polygon points="6,4 20,12 6,20" />
-                        </svg>
-                        <span>Start Set</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    className="btn-circle"
-                    onClick={handleResetTimers}
-                    aria-label="Reset set and rest timer"
-                    title="Reset set and rest timer"
-                  >
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.75"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="1 4 1 10 7 10" />
-                      <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-                    </svg>
-                  </button>
-
-                  <button
-                    className="btn-circle"
-                    onClick={() => stepExercise(1)}
-                    aria-label="Next workout"
-                    title="Next workout"
-                  >
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.75"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <line x1="5" y1="12" x2="19" y2="12" />
-                      <polyline points="12 5 19 12 12 19" />
-                    </svg>
-                  </button>
-                </div>
+                  <span>Log Rest / Skip</span>
+                </button>
               </div>
-            </div>
+            </section>
           </div>
 
-          {/* 5-Day Core + Optional Day 6 Rolling Workout Plan */}
-          <div className="plan-strip" role="list" aria-label="Rolling workout plan">
+          {/* Flexible 6-Day Plan Selector Strip (ONLY on Home Hub) */}
+          <div className="plan-strip" role="list" aria-label="Choose workout day">
             {rollingSlots.map((slot) => {
               const isSelected = slot.programIndex === selectedProgramIndex;
               return (
                 <button
                   key={slot.day.id}
+                  type="button"
                   className={`day-card ${isSelected ? 'active' : ''} ${
                     slot.isTodayLoggedRest ? 'skipped' : ''
-                  } ${slot.day.isOptional ? 'optional' : ''}`}
+                  }`}
                   onClick={() => selectDay(slot.programIndex)}
                 >
                   <div className="day-row">
@@ -1647,7 +1278,7 @@ export function App() {
                         ? 'Day 6 · Bonus'
                         : `Day ${slot.day.dayNumber} · ${slot.projectedDayName}`}
                     </span>
-                    <span>
+                    <span className="day-num-badge">
                       {slot.isTodayLoggedRest
                         ? 'Rest'
                         : slot.day.isOptional
@@ -1660,154 +1291,393 @@ export function App() {
                       ? 'Rest Logged'
                       : slot.day.isOptional
                         ? day6Queue.missedCount > 0
-                          ? 'Missed + Bonus'
+                          ? `Missed (${day6Queue.missedCount}) + Bonus`
                           : 'Bonus HIIT & Sculpt'
                         : slot.day.shortTitle}
                   </div>
                   <div className="day-equip">
-                    {slot.isTodayLoggedRest
-                      ? 'Sequence preserved'
-                      : slot.day.isOptional
-                        ? `${day6Queue.missedCount} missed · ${day6Queue.optionalCount} bonus`
-                        : `~${estimateDayCalories(slot.day, activeProfile.currentWeightKg, activeProfile.id)} kcal · ${slot.day.equipSummary}`}
+                    {slot.day.isOptional
+                      ? `${day6Queue.missedCount} missed · ${day6Queue.optionalCount} bonus`
+                      : `~${estimateDayCalories(slot.day, activeProfile.currentWeightKg, activeProfile.id)} kcal`}
                   </div>
                 </button>
               );
             })}
           </div>
-        </section>
+        </div>
+      )}
 
-        {/* Right Split-Screen Column */}
-        <aside className="side-col">
-          {/* Profile Goal Progress Panel */}
-          <div className="goal-panel">
-            <div className="panel-header">
-              <span className="panel-title">
-                {sessionMode === 'together'
-                  ? `Together · ${partnerAProfile.name} & ${partnerBProfile.name}`
-                  : `${activeProfile.name} · ${activeProfile.goalTitle}`}
-              </span>
-              <span className="panel-meta">
-                {todayDoneCount}/{activeDayExercises.length} done · ~{activeDayCalories} kcal
-              </span>
+      {/* PAGE 3: FOCUSED ACTIVE WORKOUT INTERFACE (Zero Clutter, 15-ft TV Readability) */}
+      {screen === 'workout' && (
+        <div className="tv-screen tv-workout-screen" aria-label="Active TV Workout Interface">
+          {/* Top Bar */}
+          <header className="top-bar">
+            <div className="streak-group">
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => {
+                  setTimerRunning(false);
+                  stopCoachSpeech();
+                  setScreen('home');
+                }}
+              >
+                ← Home
+              </button>
+              <div className="streak-pill">
+                <div className="streak-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.5 2.7-3.2 2.4 1.8 4 4.4 4 7.2A7 7 0 0 1 5 17c0-4.2 3.1-7.8 7-15z" />
+                  </svg>
+                </div>
+                <div className="streak-meta">
+                  <span className="streak-label">Daily Streak</span>
+                  <span className="streak-val">{streaks.dailyStreak} Days</span>
+                </div>
+              </div>
+              <div className="streak-pill">
+                <div className="streak-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                    <path d="M4 22h16" />
+                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                  </svg>
+                </div>
+                <div className="streak-meta">
+                  <span className="streak-label">Weekly Streak</span>
+                  <span className="streak-val">{streaks.weeklyStreak} Wks</span>
+                </div>
+              </div>
             </div>
 
-            {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
-              <div className="stat-grid">
-                <div className="stat-card">
-                  <span className="stat-label">
-                    {partnerAProfile.name} ·{' '}
-                    {partnerAProfile.goalMode === 'lose_weight'
-                      ? 'Weight Target'
-                      : partnerAProfile.goalTitle}
-                  </span>
-                  <span className="stat-val">
-                    {partnerAProfile.goalMode === 'lose_weight'
-                      ? `${partnerAProfile.currentWeightKg} → ${partnerAProfile.targetWeightKg} kg`
-                      : `${p1Stats.workoutsLast7Days} / ${partnerAProfile.weeklyTargetDays} days`}
-                  </span>
-                  <div className="stat-bar">
-                    <div
-                      className="stat-bar-fill"
-                      style={{
-                        width: `${p1Stats.weightProgressPct}%`,
-                        background: 'var(--accent-gold)',
-                      }}
-                    />
+            <div className="clock-pill" aria-live="off">
+              <div className="clock-time">{clockText}</div>
+              <div className="clock-date">{dateText}</div>
+            </div>
+
+            <div className="profile-group">
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => setVoiceEnabled((v) => !v)}
+              >
+                {voiceEnabled ? 'Voice On' : 'Voice Off'}
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => setSoundEnabled((s) => !s)}
+              >
+                {soundEnabled ? 'Chime On' : 'Muted'}
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={() => {
+                  setTimerRunning(false);
+                  setScreen('landing');
+                }}
+              >
+                Switch User
+              </button>
+            </div>
+          </header>
+
+          {/* Horizontal Workout Progress Breadcrumb Bar */}
+          <nav className="progress-bar" aria-label="Today's Workout Progress">
+            <button
+              type="button"
+              className="nav-step-btn"
+              onClick={() => stepExercise(-1)}
+              disabled={exerciseIdx === 0}
+            >
+              ← Prev
+            </button>
+
+            <div className="breadcrumb-steps" role="tablist">
+              {activeDayExercises.map((ex, idx) => {
+                const isDone = completedTodayIds.has(ex.id);
+                const isCurrent = idx === exerciseIdx;
+                return (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCurrent}
+                    className={`step-chip ${isCurrent ? 'active' : isDone ? 'done' : ''}`}
+                    onClick={() => jumpToWorkoutIndex(idx)}
+                    title={ex.name}
+                  >
+                    {isDone && !isCurrent ? (
+                      <span className="step-check">✓</span>
+                    ) : (
+                      <span className="step-dot" />
+                    )}
+                    <span>
+                      {idx + 1}. {ex.name.split('(')[0].trim()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="nav-step-btn"
+              onClick={() => stepExercise(1)}
+              disabled={exerciseIdx >= activeDayExercises.length - 1}
+            >
+              Next →
+            </button>
+          </nav>
+
+          {/* Main Focused Workout Card */}
+          <main className="workout-focus-stage">
+            <section className="workout-card">
+              {/* Header: Highlighted Current Day + Big Workout Name + Turn/Rest Card */}
+              <div className="workout-header">
+                <div className="workout-header-left">
+                  <div className="day-kicker">
+                    <span>
+                      DAY {activeDay.dayNumber}: {activeDay.shortTitle.toUpperCase()} · WORKOUT{' '}
+                      {exerciseIdx + 1} OF {activeDayExercises.length}
+                    </span>
+                    {activeDay6Entry && (
+                      <span
+                        className={
+                          activeDay6Entry.origin === 'missed'
+                            ? 'badge-catchup'
+                            : 'badge-optional'
+                        }
+                      >
+                        {activeDay6Entry.origin === 'missed'
+                          ? `Catch-Up · Missed Day ${activeDay6Entry.sourceDayNumber}`
+                          : 'Optional Bonus'}
+                      </span>
+                    )}
+                    {activeExerciseDoneToday && (
+                      <span className="badge-done-today">Done Today ✓</span>
+                    )}
+                  </div>
+
+                  <h1 className="workout-title">{activeExercise.name}</h1>
+
+                  <div className="workout-specs">
+                    <span className="spec-pill highlight">
+                      Set {currentSet} of {activeExercise.setsCount}
+                    </span>
+                    <span className="spec-pill">{activeExercise.repsLabel}</span>
+                    <span className="spec-pill">
+                      {lastLoggedWeight
+                        ? `Last: ${lastLoggedWeight}`
+                        : activeExercise.suggestedWeight}
+                    </span>
+                    <span className="spec-pill">{equipTagText}</span>
+                    <span className="spec-pill">~{activeExerciseCalories} kcal</span>
                   </div>
                 </div>
 
-                <div className="stat-card">
-                  <span className="stat-label">
-                    {partnerBProfile.name} · {partnerBProfile.goalTitle}
-                  </span>
-                  <span className="stat-val">
-                    {partnerBProfile.goalMode === 'lose_weight'
-                      ? `${partnerBProfile.currentWeightKg} → ${partnerBProfile.targetWeightKg} kg`
-                      : `${p2Stats.workoutsLast7Days} / ${partnerBProfile.weeklyTargetDays} days`}
-                  </span>
-                  <div className="stat-bar">
-                    <div
-                      className="stat-bar-fill"
-                      style={{
-                        width: `${Math.max(12, (p2Stats.workoutsLast7Days / partnerBProfile.weeklyTargetDays) * 100)}%`,
-                        background: 'var(--accent-green)',
-                      }}
-                    />
+                {/* Unified Together Turn Rotation & Rest Timer Card */}
+                <div className="turn-card" aria-live="polite">
+                  <div className="turn-top">
+                    <span className="turn-mode">
+                      {timerPhase === 'rest'
+                        ? 'Rest Countdown'
+                        : timerRunning
+                          ? 'Set Elapsed'
+                          : sessionMode === 'together'
+                            ? 'Together Mode'
+                            : `${activeProfile.name} · Solo`}
+                    </span>
+                    <span
+                      className={`turn-timer ${
+                        timerPhase === 'rest' && timerRunning ? 'resting' : ''
+                      }`}
+                    >
+                      {timerPhase === 'rest' ? formatTimer(restLeft) : formatTimer(workElapsed)}
+                    </span>
                   </div>
+
+                  {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
+                    <>
+                      <div className="turn-who">
+                        <button
+                          type="button"
+                          className={`turn-badge ${activeTurnPartner === 'A' ? 'active-me' : ''}`}
+                          onClick={() => setActiveTurnPartner('A')}
+                        >
+                          {partnerAProfile.name} ·{' '}
+                          {activeTurnPartner === 'A' ? 'Active' : 'Next'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`turn-badge ${activeTurnPartner === 'B' ? 'active-wife' : ''}`}
+                          onClick={() => setActiveTurnPartner('B')}
+                        >
+                          {partnerBProfile.name} ·{' '}
+                          {activeTurnPartner === 'B' ? 'Active' : 'Next'}
+                        </button>
+                      </div>
+                      <div className="turn-note-row">
+                        <span className="turn-note">Rotate turns during rest timer</span>
+                        <div className="rest-tweak-group">
+                          <button
+                            type="button"
+                            className="tweak-btn"
+                            onClick={() => handleAdjustRest(-15)}
+                          >
+                            -15s
+                          </button>
+                          <button
+                            type="button"
+                            className="tweak-btn"
+                            onClick={() => handleAdjustRest(15)}
+                          >
+                            +15s
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="turn-note-row">
+                      <span className="turn-note">Rest target: {formatTimer(restDuration)}</span>
+                      <div className="rest-tweak-group">
+                        <button
+                          type="button"
+                          className="tweak-btn"
+                          onClick={() => handleAdjustRest(-15)}
+                        >
+                          -15s
+                        </button>
+                        <button
+                          type="button"
+                          className="tweak-btn"
+                          onClick={() => handleAdjustRest(15)}
+                        >
+                          +15s
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            ) : (
-              <div className="stat-grid">
-                <div className="stat-card">
-                  <span className="stat-label">
-                    {activeProfile.goalMode === 'lose_weight'
-                      ? 'Weight Target'
-                      : 'Weekly Consistency'}
-                  </span>
-                  <span className="stat-val">
-                    {activeProfile.goalMode === 'lose_weight'
-                      ? `${activeProfile.currentWeightKg} → ${activeProfile.targetWeightKg} kg`
-                      : `${activeStats.workoutsLast7Days} / ${activeProfile.weeklyTargetDays} days`}
-                  </span>
-                  <div className="stat-bar">
-                    <div
-                      className="stat-bar-fill"
-                      style={{
-                        width: `${activeStats.weightProgressPct}%`,
-                        background: 'var(--accent-gold)',
-                      }}
-                    />
-                  </div>
-                </div>
 
-                <div className="stat-card">
-                  <span className="stat-label">
-                    {activeProfile.goalMode === 'lose_weight'
-                      ? 'Muscle Mass'
-                      : 'Weekly Active Min'}
+              {/* Video + Muscle Map */}
+              <ExerciseVideoGuide
+                exerciseName={activeExercise.name}
+                cue={activeExercise.cues[0]}
+                targetMuscles={activeExercise.targetMuscles}
+                videoId={activeExercise.youtubeFormVideoId}
+                setsCount={activeExercise.setsCount}
+                currentSet={currentSet}
+                exerciseDone={activeExerciseDoneToday}
+              />
+
+              {/* Giant Color-Coded Action Buttons (15-ft TV Readability) */}
+              <div
+                className={`action-row ${
+                  currentSet < activeExercise.setsCount ? 'five-btns' : 'four-btns'
+                }`}
+              >
+                <button
+                  type="button"
+                  className="action-btn btn-start"
+                  onClick={handleStartOrNextSet}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span>
+                    {timerPhase === 'rest'
+                      ? `Start Set ${Math.min(currentSet + 1, activeExercise.setsCount)}`
+                      : timerRunning
+                        ? `Set ${currentSet} Active`
+                        : workElapsed > 0
+                          ? `Resume Set ${currentSet}`
+                          : `Start Set ${currentSet}`}
                   </span>
-                  <span className="stat-val">
-                    {activeProfile.goalMode === 'lose_weight'
-                      ? `${activeProfile.muscleMassKg} → ${activeProfile.targetMuscleMassKg} kg`
-                      : `${activeStats.minutesLast7Days} / ${activeProfile.weeklyTargetMinutes}m`}
+                </button>
+
+                <button
+                  type="button"
+                  className="action-btn btn-complete"
+                  onClick={handleCompleteSetOrWorkout}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  <span>
+                    {currentSet >= activeExercise.setsCount
+                      ? 'Finish Workout & Log'
+                      : `Complete Set ${currentSet}`}
                   </span>
-                  <div className="stat-bar">
-                    <div
-                      className="stat-bar-fill"
-                      style={{
-                        width:
-                          activeProfile.goalMode === 'lose_weight'
-                            ? `${Math.min(100, Math.round((activeProfile.muscleMassKg / activeProfile.targetMuscleMassKg) * 100))}%`
-                            : `${Math.min(100, Math.max(10, Math.round((activeStats.minutesLast7Days / activeProfile.weeklyTargetMinutes) * 100)))}%`,
-                        background: 'var(--accent-green)',
-                      }}
-                    />
-                  </div>
-                </div>
+                </button>
+
+                {currentSet < activeExercise.setsCount && (
+                  <button
+                    type="button"
+                    className="action-btn btn-finish-now"
+                    onClick={handleFinishWholeWorkoutNow}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                    <span>End Workout ✓</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="action-btn btn-pause"
+                  onClick={handlePauseOrResume}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="4" width="4" height="16" rx="1" />
+                    <rect x="14" y="4" width="4" height="16" rx="1" />
+                  </svg>
+                  <span>{timerRunning ? 'Pause' : 'Rest Timer'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="action-btn btn-stop"
+                  onClick={handleStopAndReset}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="5" y="5" width="14" height="14" rx="2" />
+                  </svg>
+                  <span>Stop</span>
+                </button>
               </div>
-            )}
-          </div>
+            </section>
+          </main>
+        </div>
+      )}
 
-          {/* Split-Screen Music & Entertainment Hub */}
-          <MediaHub
-            activeApp={activeMediaApp}
-            onSelectApp={setActiveMediaApp}
-            mediaConfig={mediaConfig}
-            onUpdateMediaConfig={(updater) => setMediaConfig((prev) => updater(prev))}
-          />
-        </aside>
-      </main>
+      {/* Floating Bottom-Right Minimizable Music Corner (visible on Home & Workout) */}
+      {screen !== 'landing' && (
+        <MediaHub
+          activeApp={activeMediaApp}
+          onSelectApp={setActiveMediaApp}
+          mediaConfig={mediaConfig}
+          onUpdateMediaConfig={(updater) => setMediaConfig((prev) => updater(prev))}
+          minimized={musicMinimized}
+          onSetMinimized={setMusicMinimized}
+        />
+      )}
 
-      {/* Modals */}
-      <SessionStartModal
-        open={sessionModalOpen}
-        profiles={profiles}
-        onChoose={handleSessionStartChoice}
-        onClose={() => {
-          setSessionChosen(true);
-          setSessionModalOpen(false);
-        }}
+      {/* Celebrations & Modals */}
+      <CelebrationOverlay
+        open={Boolean(workoutCelebration)}
+        exerciseName={workoutCelebration?.exerciseName ?? ''}
+        weightLabel={workoutCelebration?.weightLabel ?? ''}
+        caloriesBurned={workoutCelebration?.caloriesBurned ?? 0}
+        workoutNumber={workoutCelebration?.workoutNumber ?? 1}
+        totalWorkouts={workoutCelebration?.totalWorkouts ?? activeDayExercises.length}
+        nextExerciseName={workoutCelebration?.nextExerciseName}
+        onContinue={handleCloseWorkoutCelebration}
       />
 
       <RestSkipModal
@@ -1854,20 +1724,10 @@ export function App() {
         onLogWeight={(profileId, weightKg, note) => {
           setProfiles((prev) => logWeightCheckinForProfile(prev, profileId, weightKg, note));
           const who = profiles.find((p) => p.id === profileId)?.name ?? 'User';
-          setStatusBanner(`${who} weigh-in saved: ${weightKg} kg`);
+          setStatusBanner(`${who} weekly weigh-in saved: ${weightKg.toFixed(1)} kg`);
+          speakCoach(`Logged ${weightKg.toFixed(1)} kilograms for ${who}.`, voiceEnabled);
         }}
         onClose={() => setWeightModalOpen(false)}
-      />
-
-      <WorkoutFeedbackModal
-        open={feedbackModalOpen}
-        dayNumber={completedDaySummary?.dayNumber ?? activeDay.dayNumber}
-        dayTitle={completedDaySummary?.dayTitle ?? activeDay.shortTitle}
-        exercisesDoneCount={completedDaySummary?.doneCount ?? todayDoneCount}
-        exercisesTotalCount={completedDaySummary?.totalCount ?? activeDay.exercises.length}
-        caloriesEstimate={completedDaySummary?.calories ?? activeDayCalories}
-        onSaveFeedback={handleSaveWorkoutFeedback}
-        onClose={() => setFeedbackModalOpen(false)}
       />
 
       <LogWorkoutWeightsModal
@@ -1879,6 +1739,27 @@ export function App() {
         initialWeights={initialWeightsForModal}
         onSaveWeights={handleSaveExerciseWeights}
         onClose={() => setLogWeightsModalOpen(false)}
+      />
+
+      <WorkoutFeedbackModal
+        open={feedbackModalOpen}
+        dayNumber={completedDaySummary?.dayNumber ?? activeDay.dayNumber}
+        dayTitle={completedDaySummary?.dayTitle ?? activeDay.shortTitle}
+        exercisesDoneCount={completedDaySummary?.doneCount ?? todayDoneCount}
+        exercisesTotalCount={completedDaySummary?.totalCount ?? activeDayExercises.length}
+        caloriesEstimate={completedDaySummary?.calories ?? activeDayCalories}
+        dailyStreak={streaks.dailyStreak}
+        weeklyStreak={streaks.weeklyStreak}
+        onSaveFeedback={handleSaveDayFeedback}
+        onOpenCatchupDay6={() => {
+          setFeedbackModalOpen(false);
+          selectDay(FIVE_DAY_PROGRAM.length - 1);
+          setScreen('workout');
+        }}
+        onClose={() => {
+          setFeedbackModalOpen(false);
+          setScreen('home');
+        }}
       />
     </div>
   );
