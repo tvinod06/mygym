@@ -163,18 +163,18 @@ export function WeightCheckinModal({
               y1={targetY}
               x2={svgW - padX}
               y2={targetY}
-              stroke="#92b586"
-              strokeWidth="1.5"
+              stroke="#059669"
+              strokeWidth="1.8"
               strokeDasharray="5 5"
             />
-            <text x={svgW - padX} y={targetY - 5} fill="#92b586" fontSize="10" textAnchor="end">
+            <text x={svgW - padX} y={targetY - 5} fill="#059669" fontSize="11" fontWeight="700" textAnchor="end">
               Target {current.targetWeightKg} kg
             </text>
             {chartPoints.length > 1 && (
               <polyline
                 fill="none"
-                stroke="#d4bb79"
-                strokeWidth="2.5"
+                stroke="#2563eb"
+                strokeWidth="3"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 points={polylinePts}
@@ -185,8 +185,8 @@ export function WeightCheckinModal({
                 key={pt.id}
                 cx={toX(i, chartPoints.length)}
                 cy={toY(pt.weightKg)}
-                r="4.5"
-                fill="#d4bb79"
+                r="5"
+                fill="#2563eb"
               />
             ))}
           </svg>
