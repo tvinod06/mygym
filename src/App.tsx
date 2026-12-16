@@ -16,6 +16,7 @@ import {
   pushCloudHouseholdState,
   pushExerciseCompletionLog,
   pushTrainingCheckpoint,
+  sanitizeMediaConfig,
   type ActiveTrainingCheckpoint,
   type HouseholdCloudState,
   type MediaConfigState,
@@ -198,7 +199,7 @@ export function App() {
       voiceEnabled,
       oledShiftEnabled: false,
       activeTraining: checkpoint,
-      mediaConfig,
+      mediaConfig: sanitizeMediaConfig(mediaConfig),
       exerciseLogs,
       updatedAt: nowIso,
     };
@@ -230,7 +231,7 @@ export function App() {
     setActiveProfileId(cloud.activeProfileId);
     setSessionMode(cloud.sessionMode);
     setActiveMediaApp(cloud.activeMediaApp);
-    setMediaConfig(cloud.mediaConfig);
+    setMediaConfig(sanitizeMediaConfig(cloud.mediaConfig));
     setExerciseLogs(cloud.exerciseLogs ?? []);
     setSoundEnabled(cloud.soundEnabled);
     setVoiceEnabled(cloud.voiceEnabled);
@@ -312,13 +313,15 @@ export function App() {
           try {
             const msg = JSON.parse(event.data as string) as {
               type?: string;
+              data?: HouseholdCloudState;
               state?: HouseholdCloudState;
             };
-            if (msg.type === 'state_updated' && msg.state) {
-              const incomingTime = new Date(msg.state.updatedAt || 0).getTime();
+            const incoming = msg.data ?? msg.state;
+            if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
+              const incomingTime = new Date(incoming.updatedAt || 0).getTime();
               const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
               if (incomingTime > currentTime) {
-                applyCloudState(msg.state);
+                applyCloudState(incoming);
               }
             }
           } catch {

@@ -46,6 +46,23 @@ export interface HouseholdCloudPayload {
   updatedAt: string;
 }
 
+function sanitizeMediaConfigForCloud(raw: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object') return {};
+  const copy: Record<string, unknown> = { ...raw };
+  if (copy.spotify && typeof copy.spotify === 'object') {
+    const sp = copy.spotify as Record<string, unknown>;
+    copy.spotify = {
+      accountId: sp.accountId,
+      displayName: sp.displayName,
+      playlists: sp.playlists,
+      playlistsCachedAt: sp.playlistsCachedAt,
+      quotaExceeded: sp.quotaExceeded,
+      grantedScope: sp.grantedScope,
+    };
+  }
+  return copy;
+}
+
 export class GymHouseholdDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -263,7 +280,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
         };
 
     const mediaConfig = mediaRow
-      ? (JSON.parse(mediaRow.config_json) as Record<string, unknown>)
+      ? sanitizeMediaConfigForCloud(JSON.parse(mediaRow.config_json) as Record<string, unknown>)
       : {};
 
     const exerciseLogRows = this.ctx.storage.sql
@@ -433,7 +450,7 @@ export class GymHouseholdDO extends DurableObject<Env> {
        ON CONFLICT(id) DO UPDATE SET
          config_json = excluded.config_json,
          updated_at = excluded.updated_at`,
-      JSON.stringify(payload.mediaConfig ?? {}),
+      JSON.stringify(sanitizeMediaConfigForCloud(payload.mediaConfig)),
       now,
     );
 

@@ -1,5 +1,9 @@
 import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
-import type { ActiveTrainingCheckpoint, HouseholdCloudState } from './cloudSync';
+import {
+  sanitizeMediaConfig,
+  type ActiveTrainingCheckpoint,
+  type HouseholdCloudState,
+} from './cloudSync';
 
 const STORAGE_KEY = 'mygym_tv_state_v4';
 const HOUSEHOLD_ID_KEY = 'mygym_tv_household_id';
@@ -77,11 +81,7 @@ export function loadPersistedState(): HouseholdCloudState {
                 : parsed.activeTraining?.guideMode ?? 'photo',
             timerRunning: false, // resume safely paused on page load
           },
-          mediaConfig: {
-            customMusicEmbeds: parsed.mediaConfig?.customMusicEmbeds ?? {},
-            savedLibrary: parsed.mediaConfig?.savedLibrary ?? [],
-            spotify: parsed.mediaConfig?.spotify,
-          },
+          mediaConfig: sanitizeMediaConfig(parsed.mediaConfig),
           exerciseLogs: Array.isArray(parsed.exerciseLogs) ? parsed.exerciseLogs : [],
         };
       }
@@ -94,7 +94,11 @@ export function loadPersistedState(): HouseholdCloudState {
 
 export function savePersistedState(state: HouseholdCloudState): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const sanitized: HouseholdCloudState = {
+      ...state,
+      mediaConfig: sanitizeMediaConfig(state.mediaConfig),
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // ignore storage quota errors
   }

@@ -644,10 +644,11 @@ export function getMiniCalendarDays(
 export function parseCustomMediaUrl(rawUrl: string): {
   app: 'spotify' | null;
   embedUrl: string | null;
+  uri: string | null;
   label: string;
 } {
   const trimmed = rawUrl.trim();
-  if (!trimmed) return { app: null, embedUrl: null, label: '' };
+  if (!trimmed) return { app: null, embedUrl: null, uri: null, label: '' };
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.replace(/^www\./, '');
@@ -660,12 +661,13 @@ export function parseCustomMediaUrl(rawUrl: string): {
         return {
           app: 'spotify',
           embedUrl: `https://open.spotify.com/embed/${parts[0]}/${parts[1]}?utm_source=generator&theme=0`,
+          uri: `spotify:${parts[0]}:${parts[1]}`,
           label: `Custom Spotify ${parts[0]}`,
         };
       }
     }
   } catch {
-    return { app: null, embedUrl: null, label: '' };
+    return { app: null, embedUrl: null, uri: null, label: '' };
   }
-  return { app: null, embedUrl: null, label: '' };
+  return { app: null, embedUrl: null, uri: null, label: '' };
 }

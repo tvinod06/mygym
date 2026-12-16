@@ -1302,16 +1302,18 @@ export const MEDIA_PRESETS = {
     queue: [
       {
         title: 'Beast Mode Strength Mix',
-        sub: 'Spotify · Inline Playlist',
+        sub: 'Spotify · Workout Playlist',
         embedUrl:
           'https://open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP?utm_source=generator&theme=0',
+        uri: 'spotify:playlist:37i9dQZF1DX76Wlfdnj7AP',
         thumb: '/images/juice-2.jpg',
       },
       {
         title: 'Gym Hits & Cardio Tempo',
-        sub: 'Spotify · Inline Playlist',
+        sub: 'Spotify · Cardio Playlist',
         embedUrl:
           'https://open.spotify.com/embed/playlist/37i9dQZF1DXdxcBWuJkbcy?utm_source=generator&theme=0',
+        uri: 'spotify:playlist:37i9dQZF1DXdxcBWuJkbcy',
         thumb: '/images/juice-4.jpg',
       },
     ],

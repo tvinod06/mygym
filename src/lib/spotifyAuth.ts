@@ -1,10 +1,16 @@
 import type { SavedMediaPlaylist, SpotifyAccountState } from './cloudSync';
 
-const PKCE_VERIFIER_KEY = 'mygym_spotify_pkce_verifier';
-const PKCE_STATE_KEY = 'mygym_spotify_pkce_state';
-const PKCE_CLIENT_KEY = 'mygym_spotify_pkce_client';
+// Ephemeral session-only keys (never synced to Cloudflare DO or shared localStorage)
+const PKCE_VERIFIER_KEY = 'mygym_spotify_pkce_verifier_v2';
+const PKCE_STATE_KEY = 'mygym_spotify_pkce_state_v2';
+const PKCE_CLIENT_KEY = 'mygym_spotify_pkce_client_v2';
+const SECRET_SESSION_KEY = 'mygym_spotify_secret_session_v1';
 
+// Official Personal Web API scopes including Web Playback SDK (`streaming`)
 const SPOTIFY_SCOPES = [
+  'streaming',
+  'user-read-email',
+  'user-read-private',
   'playlist-read-private',
   'user-read-playback-state',
   'user-modify-playback-state',
@@ -12,6 +18,74 @@ const SPOTIFY_SCOPES = [
 ].join(' ');
 
 export const PLAYLIST_CACHE_TTL_MS = 60_000;
+
+export interface SpotifySecretSession {
+  clientId: string;
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: number;
+  grantedScope?: string;
+}
+
+let inMemorySecrets: SpotifySecretSession | null = null;
+
+function readSecretSession(): SpotifySecretSession | null {
+  if (inMemorySecrets) return inMemorySecrets;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(SECRET_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SpotifySecretSession;
+    if (parsed?.accessToken && parsed?.clientId) {
+      inMemorySecrets = parsed;
+      return parsed;
+    }
+  } catch {
+    // ignore invalid session cache
+  }
+  return null;
+}
+
+function writeSecretSession(secrets: SpotifySecretSession | null): void {
+  inMemorySecrets = secrets;
+  if (typeof window === 'undefined') return;
+  try {
+    // Clean any legacy PKCE values from localStorage so secrets never sit there
+    window.localStorage.removeItem('mygym_spotify_pkce_verifier');
+    window.localStorage.removeItem('mygym_spotify_pkce_state');
+    window.localStorage.removeItem('mygym_spotify_pkce_client');
+    if (secrets) {
+      window.sessionStorage.setItem(SECRET_SESSION_KEY, JSON.stringify(secrets));
+    } else {
+      window.sessionStorage.removeItem(SECRET_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasSpotifySession(): boolean {
+  const s = readSecretSession();
+  return Boolean(s?.accessToken);
+}
+
+export function hasSpotifyStreamingScope(account?: SpotifyAccountState): boolean {
+  const scope = readSecretSession()?.grantedScope || account?.grantedScope || '';
+  return scope.split(/\s+/).includes('streaming');
+}
+
+export function clearSpotifySessionSecrets(): void {
+  writeSecretSession(null);
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+      window.sessionStorage.removeItem(PKCE_STATE_KEY);
+      window.sessionStorage.removeItem(PKCE_CLIENT_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
 
 export class SpotifyApiError extends Error {
   status: number;
@@ -65,17 +139,19 @@ export function getLoopbackOriginUrl(): string {
   return `http://127.0.0.1${port}${window.location.pathname}`;
 }
 
-export async function startSpotifyPKCELogin(clientId: string): Promise<void> {
-  const cleanId = clientId.trim();
-  if (!cleanId) throw new Error('Enter your Spotify Client ID first.');
+export async function startSpotifyPKCELogin(clientId?: string): Promise<void> {
+  const cleanId = (clientId?.trim() || readSecretSession()?.clientId || '').trim();
+  if (!cleanId) {
+    throw new Error('Enter your Spotify App Client ID first.');
+  }
 
   const verifier = randomString(64);
   const state = randomString(24);
   const challenge = await sha256Base64Url(verifier);
 
-  window.localStorage.setItem(PKCE_VERIFIER_KEY, verifier);
-  window.localStorage.setItem(PKCE_STATE_KEY, state);
-  window.localStorage.setItem(PKCE_CLIENT_KEY, cleanId);
+  window.sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
+  window.sessionStorage.setItem(PKCE_STATE_KEY, state);
+  window.sessionStorage.setItem(PKCE_CLIENT_KEY, cleanId);
 
   const params = new URLSearchParams({
     client_id: cleanId,
@@ -90,14 +166,18 @@ export async function startSpotifyPKCELogin(clientId: string): Promise<void> {
   window.location.assign(`https://accounts.spotify.com/authorize?${params.toString()}`);
 }
 
-export async function refreshSpotifyAccessToken(
-  clientId: string,
-  refreshToken: string,
-): Promise<{ accessToken: string; refreshToken: string; expiresAt: number }> {
+async function refreshSpotifyAccessToken(secrets: SpotifySecretSession): Promise<SpotifySecretSession> {
+  if (!secrets.clientId || !secrets.refreshToken) {
+    throw new SpotifyApiError(
+      'Spotify session expired. Please authorize again.',
+      401,
+      'reauth_required',
+    );
+  }
   const body = new URLSearchParams({
-    client_id: clientId,
+    client_id: secrets.clientId,
     grant_type: 'refresh_token',
-    refresh_token: refreshToken,
+    refresh_token: secrets.refreshToken,
   });
 
   const res = await fetch('https://accounts.spotify.com/api/token', {
@@ -107,8 +187,9 @@ export async function refreshSpotifyAccessToken(
   });
 
   if (!res.ok) {
+    writeSecretSession(null);
     throw new SpotifyApiError(
-      'Spotify token refresh failed. Please re-authorize your Spotify account.',
+      'Spotify session refresh failed. Please sign in to Spotify again.',
       res.status,
       'reauth_required',
     );
@@ -118,39 +199,31 @@ export async function refreshSpotifyAccessToken(
     access_token: string;
     refresh_token?: string;
     expires_in: number;
+    scope?: string;
   };
 
-  return {
+  const next: SpotifySecretSession = {
+    clientId: secrets.clientId,
     accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? refreshToken,
+    refreshToken: data.refresh_token ?? secrets.refreshToken,
     expiresAt: Date.now() + data.expires_in * 1000,
+    grantedScope: data.scope ?? secrets.grantedScope,
   };
+  writeSecretSession(next);
+  return next;
 }
 
-export async function ensureFreshSpotifyAccount(
-  account: SpotifyAccountState,
-): Promise<SpotifyAccountState> {
-  if (!account.accessToken) {
-    throw new SpotifyApiError('Spotify is not linked.', 401, 'reauth_required');
+export async function getFreshSpotifyAccessToken(): Promise<string> {
+  const current = readSecretSession();
+  if (!current?.accessToken) {
+    throw new SpotifyApiError('Spotify session not linked in this browser.', 401, 'reauth_required');
   }
-  const expiresSoon = !account.expiresAt || Date.now() >= account.expiresAt - 60_000;
+  const expiresSoon = !current.expiresAt || Date.now() >= current.expiresAt - 60_000;
   if (!expiresSoon) {
-    return account;
+    return current.accessToken;
   }
-  if (!account.clientId || !account.refreshToken) {
-    throw new SpotifyApiError(
-      'Spotify session expired. Please re-authorize.',
-      401,
-      'reauth_required',
-    );
-  }
-  const refreshed = await refreshSpotifyAccessToken(account.clientId, account.refreshToken);
-  return {
-    ...account,
-    accessToken: refreshed.accessToken,
-    refreshToken: refreshed.refreshToken,
-    expiresAt: refreshed.expiresAt,
-  };
+  const refreshed = await refreshSpotifyAccessToken(current);
+  return refreshed.accessToken;
 }
 
 async function parseErrorBody(res: Response): Promise<{ message?: string; reason?: string }> {
@@ -183,35 +256,24 @@ export async function spotifyApiFetch(
     );
   }
 
-  const currentAccount = await ensureFreshSpotifyAccount(account);
+  const token = await getFreshSpotifyAccessToken();
   const res = await fetch(`https://api.spotify.com/v1${path}`, {
     ...init,
     headers: {
       ...(init.headers ?? {}),
-      Authorization: `Bearer ${currentAccount.accessToken}`,
+      Authorization: `Bearer ${token}`,
     },
   });
 
   if (res.status === 401) {
-    if (attempt === 0 && currentAccount.clientId && currentAccount.refreshToken) {
-      const refreshed = await refreshSpotifyAccessToken(
-        currentAccount.clientId,
-        currentAccount.refreshToken,
-      );
-      return spotifyApiFetch(
-        path,
-        {
-          ...currentAccount,
-          accessToken: refreshed.accessToken,
-          refreshToken: refreshed.refreshToken,
-          expiresAt: refreshed.expiresAt,
-        },
-        init,
-        attempt + 1,
-      );
+    const current = readSecretSession();
+    if (attempt === 0 && current?.refreshToken) {
+      await refreshSpotifyAccessToken(current);
+      return spotifyApiFetch(path, account, init, attempt + 1);
     }
+    writeSecretSession(null);
     throw new SpotifyApiError(
-      'Spotify authorization expired (401). Please re-authorize.',
+      'Spotify session expired (401). Please sign in again.',
       401,
       'reauth_required',
     );
@@ -220,7 +282,7 @@ export async function spotifyApiFetch(
   if (res.status === 403) {
     const err = await parseErrorBody(res);
     throw new SpotifyApiError(
-      `Spotify 403 Forbidden${err.message ? ` (${err.message})` : ''}: For a Personal app, verify (1) your Spotify account is added under User Management (up to 5 users), (2) the app owner has Spotify Premium, (3) required scopes are approved, and (4) playback control requires Spotify Premium.`,
+      `Spotify 403 Forbidden${err.message ? ` (${err.message})` : ''}: Verify (1) your account is in Spotify Dashboard User Management (up to 5 users on Personal), (2) app owner has Spotify Premium, and (3) streaming & playback permissions are approved.`,
       403,
       'forbidden',
     );
@@ -238,7 +300,7 @@ export async function spotifyApiFetch(
     const retryAfterSec = Math.min(10, Math.max(1, Number(res.headers.get('Retry-After') || '2')));
     if (attempt < 2) {
       await new Promise((r) => setTimeout(r, retryAfterSec * 1000));
-      return spotifyApiFetch(path, currentAccount, init, attempt + 1);
+      return spotifyApiFetch(path, account, init, attempt + 1);
     }
     throw new SpotifyApiError(
       `Spotify rate limited (429). Please wait ${retryAfterSec}s before trying again.`,
@@ -250,8 +312,7 @@ export async function spotifyApiFetch(
   if (res.status === 404) {
     const err = await parseErrorBody(res);
     throw new SpotifyApiError(
-      err.message ||
-        'No active Spotify Connect device found (404). Open Spotify on your TV or phone once to activate a device.',
+      err.message || 'No active Spotify Connect device ready yet.',
       404,
       'no_device',
     );
@@ -266,7 +327,7 @@ export async function spotifyApiFetch(
     );
   }
 
-  return { res, updatedAccount: currentAccount };
+  return { res, updatedAccount: account };
 }
 
 export async function fetchSpotifyUserAndPlaylists(
@@ -300,23 +361,25 @@ export async function fetchSpotifyUserAndPlaylists(
     id: `sp-${pl.id}`,
     app: 'spotify',
     title: pl.name,
-    sub: `Spotify · ${pl.items?.total ?? pl.tracks?.total ?? 0} items`,
+    sub: `Spotify · ${pl.items?.total ?? pl.tracks?.total ?? 0} tracks`,
     embedUrl: `https://open.spotify.com/embed/playlist/${pl.id}?utm_source=generator&theme=0`,
     uri: pl.uri,
     thumb: pl.images?.[0]?.url || '/images/juice-2.jpg',
   }));
 
+  const grantedScope = readSecretSession()?.grantedScope;
+
   return {
     accountId: me.account_id || me.id || 'spotify-user',
-    displayName: me.display_name || me.account_id || me.id || 'Spotify User',
+    displayName: me.display_name || me.account_id || me.id || 'Spotify Member',
     playlists,
     updatedAccount: {
-      ...plCall.updatedAccount,
       accountId: me.account_id || me.id,
-      displayName: me.display_name || me.account_id || me.id || 'Spotify User',
+      displayName: me.display_name || me.account_id || me.id || 'Spotify Member',
       playlists,
       playlistsCachedAt: Date.now(),
       quotaExceeded: false,
+      grantedScope,
     },
   };
 }
@@ -326,12 +389,17 @@ export async function completeSpotifyCallbackIfPresent(): Promise<SpotifyAccount
   const oauthError = url.searchParams.get('error');
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
-  const expectedState = window.localStorage.getItem(PKCE_STATE_KEY);
-  const verifier = window.localStorage.getItem(PKCE_VERIFIER_KEY);
-  const clientId = window.localStorage.getItem(PKCE_CLIENT_KEY);
+
+  // Scrub URL params immediately so authorization codes never remain visible in address bar
+  if (oauthError || code || state) {
+    window.history.replaceState({}, document.title, '/');
+  }
+
+  const expectedState = window.sessionStorage.getItem(PKCE_STATE_KEY);
+  const verifier = window.sessionStorage.getItem(PKCE_VERIFIER_KEY);
+  const clientId = window.sessionStorage.getItem(PKCE_CLIENT_KEY);
 
   if (oauthError) {
-    window.history.replaceState({}, document.title, '/');
     throw new SpotifyApiError(
       `Spotify authorization canceled or denied (${oauthError}).`,
       400,
@@ -343,9 +411,9 @@ export async function completeSpotifyCallbackIfPresent(): Promise<SpotifyAccount
     return null;
   }
 
-  window.history.replaceState({}, document.title, '/');
-  window.localStorage.removeItem(PKCE_STATE_KEY);
-  window.localStorage.removeItem(PKCE_VERIFIER_KEY);
+  window.sessionStorage.removeItem(PKCE_STATE_KEY);
+  window.sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+  window.sessionStorage.removeItem(PKCE_CLIENT_KEY);
 
   const body = new URLSearchParams({
     client_id: clientId,
@@ -364,7 +432,7 @@ export async function completeSpotifyCallbackIfPresent(): Promise<SpotifyAccount
   if (!tokenRes.ok) {
     const err = await parseErrorBody(tokenRes);
     throw new SpotifyApiError(
-      `Spotify token exchange failed (${tokenRes.status}): ${err.message || 'Check your Redirect URI in Spotify Dashboard'}`,
+      `Spotify authorization failed (${tokenRes.status}): ${err.message || 'Check your Redirect URI in Spotify Dashboard.'}`,
       tokenRes.status,
       'reauth_required',
     );
@@ -374,16 +442,18 @@ export async function completeSpotifyCallbackIfPresent(): Promise<SpotifyAccount
     access_token: string;
     refresh_token?: string;
     expires_in: number;
+    scope?: string;
   };
 
-  const baseAccount: SpotifyAccountState = {
+  writeSecretSession({
     clientId,
     accessToken: tokenData.access_token,
     refreshToken: tokenData.refresh_token,
     expiresAt: Date.now() + tokenData.expires_in * 1000,
-  };
+    grantedScope: tokenData.scope,
+  });
 
-  const info = await fetchSpotifyUserAndPlaylists(baseAccount);
+  const info = await fetchSpotifyUserAndPlaylists({ grantedScope: tokenData.scope });
   return info.updatedAccount;
 }
 
@@ -436,12 +506,17 @@ export async function sendSpotifyPlaybackCommand(
     : '';
 
   if (action === 'play') {
+    const payload = options?.contextUri
+      ? options.contextUri.startsWith('spotify:track:')
+        ? { uris: [options.contextUri] }
+        : { context_uri: options.contextUri }
+      : undefined;
     const call = await spotifyApiFetch(`/me/player/play${deviceQuery}`, account, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: options?.contextUri ? JSON.stringify({ context_uri: options.contextUri }) : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
     });
-    return { message: 'Playing on Spotify Connect device', updatedAccount: call.updatedAccount };
+    return { message: 'Playing via Spotify Premium', updatedAccount: call.updatedAccount };
   }
   if (action === 'pause') {
     const call = await spotifyApiFetch(`/me/player/pause${deviceQuery}`, account, {

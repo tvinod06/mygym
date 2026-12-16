@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
+import { sanitizeMediaConfig } from './cloudSync';
 import {
   auditFullBodyMuscleCoverage,
   buildDay6Queue,
@@ -84,6 +85,7 @@ describe('workoutEngine', () => {
     const sp = parseCustomMediaUrl('https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP');
     expect(sp.app).toBe('spotify');
     expect(sp.embedUrl).toContain('open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP');
+    expect(sp.uri).toBe('spotify:playlist:37i9dQZF1DX76Wlfdnj7AP');
 
     const invalid = parseCustomMediaUrl('https://music.youtube.com/watch?v=4xDzrJKXOOY');
     expect(invalid.app).toBeNull();
@@ -144,5 +146,26 @@ describe('workoutEngine', () => {
     expect(tiles).toHaveLength(12);
     expect(tiles.find((t) => t.dateISO === '2026-12-14')?.status).toBe('done');
     expect(tiles.find((t) => t.dateISO === '2026-12-12')?.status).toBe('missed');
+  });
+
+  it('redacts Spotify access tokens, refresh tokens, and client IDs from synced household state', () => {
+    const dirty = {
+      customMusicEmbeds: {},
+      savedLibrary: [],
+      spotify: {
+        clientId: 'secret-client-id',
+        accessToken: 'BQA-secret-access-token',
+        refreshToken: 'AQA-secret-refresh-token',
+        expiresAt: 999999999,
+        displayName: 'Vinod',
+        grantedScope: 'streaming',
+      },
+    } as unknown as Parameters<typeof sanitizeMediaConfig>[0];
+
+    const cleaned = sanitizeMediaConfig(dirty);
+    expect(cleaned.spotify?.displayName).toBe('Vinod');
+    expect(JSON.stringify(cleaned)).not.toContain('BQA-secret-access-token');
+    expect(JSON.stringify(cleaned)).not.toContain('AQA-secret-refresh-token');
+    expect(JSON.stringify(cleaned)).not.toContain('secret-client-id');
   });
 });

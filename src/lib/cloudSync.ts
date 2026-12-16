@@ -34,21 +34,36 @@ export interface SavedMediaPlaylist {
 }
 
 export interface SpotifyAccountState {
-  clientId?: string;
   accountId?: string;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: number;
   displayName?: string;
   playlists?: SavedMediaPlaylist[];
   playlistsCachedAt?: number;
   quotaExceeded?: boolean;
+  grantedScope?: string;
 }
 
 export interface MediaConfigState {
   customMusicEmbeds: Partial<Record<'spotify', { url: string; label: string }>>;
   savedLibrary: SavedMediaPlaylist[];
   spotify?: SpotifyAccountState;
+}
+
+export function sanitizeMediaConfig(config?: MediaConfigState): MediaConfigState {
+  const sp = config?.spotify as (SpotifyAccountState & Record<string, unknown>) | undefined;
+  return {
+    customMusicEmbeds: config?.customMusicEmbeds ?? {},
+    savedLibrary: config?.savedLibrary ?? [],
+    spotify: sp
+      ? {
+          accountId: sp.accountId,
+          displayName: sp.displayName,
+          playlists: sp.playlists,
+          playlistsCachedAt: sp.playlistsCachedAt,
+          quotaExceeded: sp.quotaExceeded,
+          grantedScope: sp.grantedScope,
+        }
+      : undefined,
+  };
 }
 
 export interface HouseholdCloudState {
@@ -86,12 +101,16 @@ export async function pushCloudHouseholdState(
   state: HouseholdCloudState,
 ): Promise<boolean> {
   try {
+    const sanitizedState: HouseholdCloudState = {
+      ...state,
+      mediaConfig: sanitizeMediaConfig(state.mediaConfig),
+    };
     const res = await fetch(
       `/api/state?household=${encodeURIComponent(householdId)}`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state),
+        body: JSON.stringify(sanitizedState),
       },
     );
     return res.ok;
