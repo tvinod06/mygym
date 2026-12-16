@@ -93,6 +93,7 @@ export function LandingScreen({
           <button
             type="button"
             className="landing-card card-together"
+            data-tv-autofocus="true"
             onClick={() => onSelectSession('together', me.id)}
           >
             <div className="landing-avatar-pair">

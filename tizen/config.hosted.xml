@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hosted Tizen TV App: replace https://mygym.YOUR_SUBDOMAIN.workers.dev with your deployed Cloudflare Worker URL.
+     Hosted mode uses HTTPS so Spotify Web Playback SDK & PKCE login work natively inside the TV app icon. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://mygym.home/MyGymTVHosted" version="1.0.0" viewmodes="fullscreen">
+  <tizen:application id="MyGymTV001.MyGymTV" package="MyGymTV001" required_version="5.5"/>
+  <content src="https://mygym.YOUR_SUBDOMAIN.workers.dev"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <icon src="icon.png"/>
+  <name>MyGym TV</name>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:profile name="tv"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <access origin="*" subdomains="true"/>
+  <tizen:allow-navigation>*</tizen:allow-navigation>
+</widget>

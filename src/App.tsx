@@ -13,6 +13,7 @@ import { WorkoutFeedbackModal } from './components/WorkoutFeedbackModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
 import {
   fetchCloudHouseholdState,
+  getWebSocketUrl,
   pushCloudHouseholdState,
   pushExerciseCompletionLog,
   pushTrainingCheckpoint,
@@ -21,7 +22,12 @@ import {
   type HouseholdCloudState,
   type MediaConfigState,
 } from './lib/cloudSync';
-import { findNextSpatialFocusable, type Direction } from './lib/remoteNav';
+import {
+  findNextSpatialFocusable,
+  focusPrimaryInContainer,
+  registerTizenRemoteKeys,
+  type Direction,
+} from './lib/remoteNav';
 import { playTone, speakCoach, stopCoachSpeech } from './lib/sound';
 import { completeSpotifyCallbackIfPresent } from './lib/spotifyAuth';
 import {
@@ -305,29 +311,29 @@ export function App() {
       }
 
       try {
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        ws = new WebSocket(
-          `${proto}//${window.location.host}/api/household/${encodeURIComponent(householdId)}/ws`,
-        );
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data as string) as {
-              type?: string;
-              data?: HouseholdCloudState;
-              state?: HouseholdCloudState;
-            };
-            const incoming = msg.data ?? msg.state;
-            if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
-              const incomingTime = new Date(incoming.updatedAt || 0).getTime();
-              const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
-              if (incomingTime > currentTime) {
-                applyCloudState(incoming);
+        const wsEndpoint = getWebSocketUrl(householdId);
+        if (wsEndpoint) {
+          ws = new WebSocket(wsEndpoint);
+          ws.onmessage = (event) => {
+            try {
+              const msg = JSON.parse(event.data as string) as {
+                type?: string;
+                data?: HouseholdCloudState;
+                state?: HouseholdCloudState;
+              };
+              const incoming = msg.data ?? msg.state;
+              if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
+                const incomingTime = new Date(incoming.updatedAt || 0).getTime();
+                const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
+                if (incomingTime > currentTime) {
+                  applyCloudState(incoming);
+                }
               }
+            } catch {
+              // ignore non-json frames
             }
-          } catch {
-            // ignore non-json frames
-          }
-        };
+          };
+        }
       } catch {
         // fallback cleanly to HTTP PUT sync
       }
@@ -833,52 +839,158 @@ export function App() {
     setScreen('home');
   };
 
-  // Samsung TV Remote / Arrow-Key Spatial Navigation
+  // Register Samsung Tizen hardware remote keys once on mount
   useEffect(() => {
-    const anyModal =
-      restModalOpen ||
-      profileModalOpen ||
-      calendarModalOpen ||
-      muscleModalOpen ||
-      weightModalOpen ||
-      feedbackModalOpen ||
-      logWeightsModalOpen ||
-      Boolean(workoutCelebration);
+    registerTizenRemoteKeys();
+  }, []);
+
+  // Auto-focus primary CTA when changing views or opening dialogs so TV users never hunt for a cursor
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      const root = shellRef.current;
+      if (!root) return;
+      const modal = root.querySelector<HTMLElement>('.modal-backdrop');
+      focusPrimaryInContainer(modal ?? root);
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [
+    calendarModalOpen,
+    feedbackModalOpen,
+    logWeightsModalOpen,
+    muscleModalOpen,
+    profileModalOpen,
+    restModalOpen,
+    screen,
+    weightModalOpen,
+    workoutCelebration,
+  ]);
+
+  // Samsung TV Remote / D-Pad / Back / Color-Key Spatial Navigation
+  useEffect(() => {
+    const closeTopModalOrBack = () => {
+      if (workoutCelebration) {
+        setWorkoutCelebration(null);
+        return true;
+      }
+      if (logWeightsModalOpen) {
+        setLogWeightsModalOpen(false);
+        return true;
+      }
+      if (feedbackModalOpen) {
+        setFeedbackModalOpen(false);
+        return true;
+      }
+      if (restModalOpen) {
+        setRestModalOpen(false);
+        return true;
+      }
+      if (profileModalOpen) {
+        setProfileModalOpen(false);
+        return true;
+      }
+      if (calendarModalOpen) {
+        setCalendarModalOpen(false);
+        return true;
+      }
+      if (muscleModalOpen) {
+        setMuscleModalOpen(false);
+        return true;
+      }
+      if (weightModalOpen) {
+        setWeightModalOpen(false);
+        return true;
+      }
+      return false;
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (anyModal) return;
       const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      const isTextInput = Boolean(
+        target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName),
+      );
 
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        const root = shellRef.current;
-        if (!root) return;
+      // Samsung TV Back (10009) or Escape
+      if (e.keyCode === 10009 || e.key === 'Escape' || e.key === 'XF86Back') {
+        e.preventDefault();
+        if (closeTopModalOrBack()) return;
+        if (screen === 'workout') {
+          setTimerRunning(false);
+          stopCoachSpeech();
+          setScreen('home');
+        } else if (screen === 'home') {
+          setScreen('landing');
+        }
+        return;
+      }
+
+      if (isTextInput) return;
+
+      const root = shellRef.current;
+      if (!root) return;
+      const modalBackdrop = root.querySelector<HTMLElement>('.modal-backdrop');
+      const scopeContainer: ParentNode = modalBackdrop ?? root;
+
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) ||
+        [37, 38, 39, 40].includes(e.keyCode)
+      ) {
         e.preventDefault();
         const dir: Direction =
-          e.key === 'ArrowUp'
+          e.key === 'ArrowUp' || e.keyCode === 38
             ? 'up'
-            : e.key === 'ArrowDown'
+            : e.key === 'ArrowDown' || e.keyCode === 40
               ? 'down'
-              : e.key === 'ArrowLeft'
+              : e.key === 'ArrowLeft' || e.keyCode === 37
                 ? 'left'
                 : 'right';
         const next = findNextSpatialFocusable(
           document.activeElement as HTMLElement | null,
           dir,
-          root,
+          scopeContainer,
         );
         next?.focus();
-      } else if (e.key === 'MediaPlayPause' && screen === 'workout') {
-        e.preventDefault();
-        handleStartOrNextSet();
+        return;
+      }
+
+      // Skip workout shortcuts while any modal is open
+      if (modalBackdrop) return;
+
+      if (screen === 'workout') {
+        // ColorF1Green (404) or Play/Pause (10252 / 415): Start / Next Set
+        if (e.keyCode === 404 || e.key === 'ColorF1Green' || e.key === 'MediaPlayPause' || e.keyCode === 10252 || e.keyCode === 415) {
+          e.preventDefault();
+          handleStartOrNextSet();
+        } else if (e.keyCode === 406 || e.key === 'ColorF3Blue') {
+          // ColorF3Blue (406): Complete Set / Finish Workout
+          e.preventDefault();
+          handleCompleteSetOrWorkout();
+        } else if (e.keyCode === 405 || e.key === 'ColorF2Yellow' || e.keyCode === 19) {
+          // ColorF2Yellow (405) or MediaPause (19): Pause / Rest
+          e.preventDefault();
+          handlePauseOrResume();
+        } else if (e.keyCode === 403 || e.key === 'ColorF0Red' || e.keyCode === 413) {
+          // ColorF0Red (403) or MediaStop (413): Stop / Reset
+          e.preventDefault();
+          handleStopAndReset();
+        } else if (e.keyCode === 10233 || e.key === 'MediaTrackNext') {
+          e.preventDefault();
+          jumpToWorkoutIndex(exerciseIdx + 1);
+        } else if (e.keyCode === 10232 || e.key === 'MediaTrackPrevious') {
+          e.preventDefault();
+          jumpToWorkoutIndex(exerciseIdx - 1);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     calendarModalOpen,
+    exerciseIdx,
     feedbackModalOpen,
+    handleCompleteSetOrWorkout,
+    handlePauseOrResume,
     handleStartOrNextSet,
+    handleStopAndReset,
     logWeightsModalOpen,
     muscleModalOpen,
     profileModalOpen,
@@ -1243,6 +1355,7 @@ export function App() {
                 <button
                   type="button"
                   className="action-btn btn-start home-start-btn"
+                  data-tv-autofocus="true"
                   onClick={handleStartDayWorkout}
                 >
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
@@ -1586,6 +1699,7 @@ export function App() {
                 <button
                   type="button"
                   className="action-btn btn-start"
+                  data-tv-autofocus="true"
                   onClick={handleStartOrNextSet}
                 >
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">

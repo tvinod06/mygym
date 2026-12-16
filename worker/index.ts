@@ -571,10 +571,32 @@ export class GymHouseholdDO extends DurableObject<Env> {
   }
 }
 
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+function withCors(res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const householdId = url.searchParams.get('household') || 'default-home';
+
+    if (request.method === 'OPTIONS' && url.pathname.startsWith('/api/')) {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
 
     if (url.pathname === '/api/health') {
       console.log(
@@ -585,12 +607,14 @@ export default {
           timestamp: new Date().toISOString(),
         }),
       );
-      return Response.json({
-        ok: true,
-        app: 'mygym-tv',
-        runtime: 'cloudflare-workers-durable-objects',
-        timestamp: new Date().toISOString(),
-      });
+      return withCors(
+        Response.json({
+          ok: true,
+          app: 'mygym-tv',
+          runtime: 'cloudflare-workers-durable-objects',
+          timestamp: new Date().toISOString(),
+        }),
+      );
     }
 
     if (url.pathname === '/api/ws') {
@@ -602,34 +626,36 @@ export default {
       const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       if (request.method === 'GET') {
         const state = await stub.getHouseholdState();
-        return Response.json({ exists: state !== null, state });
+        return withCors(Response.json({ exists: state !== null, state }));
       }
       if (request.method === 'PUT' || request.method === 'POST') {
         const body = (await request.json()) as HouseholdCloudPayload;
         const saved = await stub.saveHouseholdState(body);
-        return Response.json({ ok: true, state: saved });
+        return withCors(Response.json({ ok: true, state: saved }));
       }
-      return Response.json({ error: 'Method not allowed' }, { status: 405 });
+      return withCors(Response.json({ error: 'Method not allowed' }, { status: 405 }));
     }
 
     if (url.pathname === '/api/checkpoint' && (request.method === 'POST' || request.method === 'PUT')) {
       const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as ActiveTrainingCheckpoint;
       const result = await stub.saveCheckpoint(body);
-      return Response.json(result);
+      return withCors(Response.json(result));
     }
 
     if (url.pathname === '/api/exercise-log' && (request.method === 'POST' || request.method === 'PUT')) {
       const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as ExerciseCompletionLogPayload;
       const result = await stub.logExerciseProgress(body);
-      return Response.json(result);
+      return withCors(Response.json(result));
     }
 
     if (url.pathname.startsWith('/api/')) {
-      return Response.json(
-        { error: 'Not found', path: url.pathname },
-        { status: 404 },
+      return withCors(
+        Response.json(
+          { error: 'Not found', path: url.pathname },
+          { status: 404 },
+        ),
       );
     }
 

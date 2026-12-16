@@ -76,12 +76,23 @@ button {
   cursor: pointer;
 }
 
+button:focus,
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid var(--btn-blue);
+  outline: 4px solid #1b1917;
   outline-offset: 2px;
+  box-shadow: 0 0 0 8px #f59e0b;
+}
+
+.action-btn:focus,
+.landing-card:focus,
+.day-card:focus,
+.step-chip:focus,
+.nav-step-btn:focus,
+.dock-btn:focus {
+  transform: translateY(-2px) scale(1.03);
 }
 
 .tv-viewport {
