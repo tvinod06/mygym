@@ -92,7 +92,7 @@ function formatDateLabel(now: Date): string {
 }
 
 function formatEquipmentGroup(list: Equipment[]): string {
-  return list.map((eq) => EQUIPMENT_LABELS[eq]).join(' + ');
+  return list.length > 0 ? list.map((eq) => EQUIPMENT_LABELS[eq]).join(' + ') : 'Bodyweight / Mat';
 }
 
 export function App() {
