@@ -181,9 +181,9 @@ describe('workoutEngine', () => {
     let exerciseCount = 0;
     for (const day of FIVE_DAY_PROGRAM) {
       expect(day.warmup).toBeDefined();
+      expect(day.warmup!.title).toBe('Pre-Workout Warm-Up');
       expect(day.warmup!.durationSeconds).toBeGreaterThanOrEqual(180);
-      expect(day.warmup!.steps.length).toBeGreaterThanOrEqual(3);
-      expect(day.warmup!.animationKind).toBeTruthy();
+      expect(day.warmup!.sequence).toHaveLength(6);
 
       for (const ex of day.exercises) {
         exerciseCount += 1;

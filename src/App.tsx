@@ -145,7 +145,6 @@ export function App() {
       FIVE_DAY_PROGRAM[initial.activeTraining.selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
     return initial.activeTraining.warmupLeft ?? startDay.warmup?.durationSeconds ?? 240;
   });
-  const [warmupCheckedSteps, setWarmupCheckedSteps] = useState<boolean[]>([]);
 
   // Modals & Celebrations
   const [restModalOpen, setRestModalOpen] = useState(false);
@@ -285,7 +284,9 @@ export function App() {
       const cpDoneWarmups = cp.completedWarmupDays ?? [];
       setCompletedWarmupDays(cpDoneWarmups);
       setInWarmup(
-        cpDoneWarmups.includes(warmKey) ? false : cp.inWarmup ?? Boolean(dayForCp.warmup),
+        cp.inWarmup !== undefined
+          ? cp.inWarmup
+          : !cpDoneWarmups.includes(warmKey) && Boolean(dayForCp.warmup),
       );
       setWarmupLeft(cp.warmupLeft ?? dayForCp.warmup?.durationSeconds ?? 240);
       setTimerPhase(cp.timerPhase);
@@ -498,7 +499,6 @@ export function App() {
     setActiveTurnPartner('A');
     setInWarmup(Boolean(targetDay.warmup) && !alreadyWarmed);
     setWarmupLeft(targetDay.warmup?.durationSeconds ?? 240);
-    setWarmupCheckedSteps([]);
     stopCoachSpeech();
     syncExerciseTimers(firstEx.demoSeconds, firstEx.restSeconds);
   };
@@ -1706,6 +1706,9 @@ export function App() {
                   }`}
                   onClick={() => {
                     setTimerRunning(false);
+                    setWarmupLeft((prev) =>
+                      prev <= 0 ? activeDay.warmup!.durationSeconds : prev,
+                    );
                     setInWarmup(true);
                   }}
                   title={activeDay.warmup.title}
@@ -1787,7 +1790,7 @@ export function App() {
                       </span>
                     </div>
                     <div className="turn-note-row">
-                      <span className="turn-note">Tap checklist items as you go</span>
+                      <span className="turn-note">All 6 full-body moves play in sequence</span>
                       <div className="rest-tweak-group">
                         <button
                           type="button"
@@ -1813,14 +1816,6 @@ export function App() {
                   warmupLeft={warmupLeft}
                   timerRunning={timerRunning}
                   isDoneToday={isWarmupDoneToday}
-                  checkedSteps={warmupCheckedSteps}
-                  onToggleStep={(stepIdx) =>
-                    setWarmupCheckedSteps((prev) => {
-                      const next = [...prev];
-                      next[stepIdx] = !next[stepIdx];
-                      return next;
-                    })
-                  }
                 />
 
                 <div className="action-row three-btns">

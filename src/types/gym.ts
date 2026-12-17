@@ -74,8 +74,7 @@ export interface WarmupRoutine {
   durationMinutes: number;
   durationSeconds: number;
   focus: string;
-  steps: string[];
-  animationKind: WarmupAnimationKind;
+  sequence: WarmupAnimationKind[];
 }
 
 export interface ExerciseItem {

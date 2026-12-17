@@ -1,4 +1,4 @@
-import type { BodyMuscle, Equipment, UserProfile, WorkoutDay } from '../types/gym';
+import type { BodyMuscle, Equipment, UserProfile, WarmupRoutine, WorkoutDay } from '../types/gym';
 
 export const ALL_BODY_MUSCLES: BodyMuscle[] = [
   'Chest',
@@ -69,6 +69,23 @@ export const DEFAULT_PROFILES: UserProfile[] = [
   },
 ];
 
+// Shared Full-Body Warm-Up combining all dynamic mobility & cardio activation moves every day
+export const FULL_BODY_WARMUP: WarmupRoutine = {
+  id: 'warmup-full-body',
+  title: 'Pre-Workout Warm-Up',
+  durationMinutes: 4,
+  durationSeconds: 240,
+  focus: 'Full-Body Mobility, Core Activation & Heart-Rate Ramp',
+  sequence: [
+    'arm_circles',
+    'squat_mobility',
+    'thoracic_twist',
+    'jumping_jacks',
+    'hip_hinge',
+    'full_body_flow',
+  ],
+};
+
 // Days 1-5 train 100% of all 14 body muscles; Day 6 is an optional HIIT / weak-point bonus day.
 // Every partner pair keeps YOLEO Bench+Barbell Stand separate from Dumbbells/Treadmill AND splits US Weight 105 lb plates cleanly!
 export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
@@ -80,20 +97,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Full upper push + triceps & decline ab work with plate split for US Weight 105 lb set',
     equipSummary: 'YOLEO Bench/Barbell · Dumbbells · Treadmill',
     estimatedMinutes: 55,
-    warmup: {
-      id: 'w1-upper-push',
-      title: 'Upper Push & Shoulder Warm-Up',
-      durationMinutes: 4,
-      durationSeconds: 240,
-      focus: 'Scapular stability, rotator cuff & chest prep',
-      steps: [
-        '60s brisk treadmill walk or arm swings to raise core temperature',
-        '15 slow shoulder pass-throughs & big forward/backward arm circles',
-        '12 scapular push-ups against bench + 10 light bent-over DB Y-T raises',
-        '10 warm-up empty-barbell chest presses before loading plates',
-      ],
-      animationKind: 'arm_circles',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd1-bench-press',
@@ -355,20 +359,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Uses YOLEO Leg Developer + Barbell Squat + Calves for complete lower-body coverage',
     equipSummary: 'YOLEO Leg Dev/Rack · Dumbbells · Treadmill',
     estimatedMinutes: 55,
-    warmup: {
-      id: 'w2-lower-legs',
-      title: 'Lower Body, Hips & Squat Warm-Up',
-      durationMinutes: 4,
-      durationSeconds: 240,
-      focus: 'Hip mobility, ankle dorsiflexion & knee prep',
-      steps: [
-        '90s brisk treadmill walk (3% incline) to warm quads, calves & ankles',
-        '10 bodyweight deep squats with 2s bottom hip-pry stretch',
-        '8/side alternating reverse lunges + world’s greatest twist stretch',
-        '15 bodyweight glute bridges & 15 quick ankle calf pumps',
-      ],
-      animationKind: 'squat_mobility',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd2-squat',
@@ -630,20 +621,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Uses YOLEO Preacher Curl Pad + heavy rows, shrugs & carries for full pull coverage',
     equipSummary: 'YOLEO Preacher/Barbell · Dumbbells · Treadmill',
     estimatedMinutes: 55,
-    warmup: {
-      id: 'w3-back-arms',
-      title: 'Upper Back, Thoracic & Arms Warm-Up',
-      durationMinutes: 5,
-      durationSeconds: 300,
-      focus: 'Lats, thoracic spine rotation & elbow/wrist readiness',
-      steps: [
-        '60s brisk treadmill walk with big arm swings to wake up lats & upper back',
-        '8/side cat-cow & thread-the-needle thoracic spine rotations',
-        '15 bent-over bodyweight T-Y-W scapular squeezes (no weights)',
-        '10 light empty-barbell bent-over rows + 10 light wrist/bicep warm-up curls',
-      ],
-      animationKind: 'thoracic_twist',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd3-bent-row',
@@ -855,20 +833,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'High-calorie conditioning paired with dedicated core & rotational strength',
     equipSummary: 'Treadmill · YOLEO Bench · Dumbbells · Barbell',
     estimatedMinutes: 45,
-    warmup: {
-      id: 'w4-hiit-core',
-      title: 'Cardio HIIT & Core Activation Warm-Up',
-      durationMinutes: 5,
-      durationSeconds: 300,
-      focus: 'Gradual heart-rate ramp, hip flexors & core bracing',
-      steps: [
-        '2 min progressive treadmill walk-to-jog (1%–3% incline, 2.8 to 4.2 mph)',
-        '10/side front-to-back & side-to-side dynamic leg swings',
-        '30s slow mountain climbers + 30s standing torso rotations',
-        '10 light goblet squats + 20s hollow-body / plank core hold',
-      ],
-      animationKind: 'jumping_jacks',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd4-hiit-sprint',
@@ -1081,20 +1046,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Deadlifts, YOLEO Prone Leg Curls, Incline Press & Hip Thrusts complete the 5-day full body cycle',
     equipSummary: 'All Home Equipment',
     estimatedMinutes: 60,
-    warmup: {
-      id: 'w5-posterior',
-      title: 'Posterior Chain, Spine & Glute Warm-Up',
-      durationMinutes: 4,
-      durationSeconds: 240,
-      focus: 'Lower-back bracing, hamstrings & glute activation before deadlifts',
-      steps: [
-        '60s brisk treadmill walk + easy inchworm walkouts to wake up hamstrings',
-        '12 bodyweight hip-hinge good mornings focusing on flat lumbar spine',
-        '15 bodyweight glute bridges + 10/side clamshells / side leg raises',
-        '10 warm-up empty-barbell Romanian deadlifts before loading weight',
-      ],
-      animationKind: 'hip_hinge',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd5-deadlift',
@@ -1308,20 +1260,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Optional 6th day for missed muscle groups, extra fat-loss HIIT, or active recovery',
     equipSummary: 'Optional · All Equipment',
     estimatedMinutes: 35,
-    warmup: {
-      id: 'w6-bonus',
-      title: 'Full-Body Dynamic Recovery & HIIT Prep',
-      durationMinutes: 4,
-      durationSeconds: 240,
-      focus: 'Joint lubrication, shoulder circles & light cardio activation',
-      steps: [
-        '90s light treadmill walk with arm circles and torso twists',
-        '10 bodyweight squat-to-reach + 10 alternating reverse lunges',
-        '10 scapular push-ups + 12 light band/bodyweight lateral raises',
-        '20s brisk high-knee march before starting catch-up or bonus rounds',
-      ],
-      animationKind: 'full_body_flow',
-    },
+    warmup: FULL_BODY_WARMUP,
     exercises: [
       {
         id: 'd6-hiit-ladder',

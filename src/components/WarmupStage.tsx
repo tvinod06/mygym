@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WarmupAnimationKind, WarmupRoutine } from '../types/gym';
 
 interface WarmupStageProps {
@@ -6,17 +6,33 @@ interface WarmupStageProps {
   warmupLeft: number;
   timerRunning: boolean;
   isDoneToday: boolean;
-  checkedSteps: boolean[];
-  onToggleStep: (idx: number) => void;
 }
 
-const ANIMATION_LABELS: Record<WarmupAnimationKind, string> = {
-  arm_circles: 'Dynamic Shoulder Circles & Pass-Throughs',
-  squat_mobility: 'Deep Squat Pry & Hip Opener Flow',
-  thoracic_twist: 'Thoracic Reach & Scapular Row Prep',
-  jumping_jacks: 'Cardio Jumping Jacks & Core Activation',
-  hip_hinge: 'Good-Morning Hinge & Hip Bridge Prep',
-  full_body_flow: 'Squat-to-Reach Full-Body Mobility Flow',
+const MOVE_META: Record<WarmupAnimationKind, { short: string; cue: string }> = {
+  arm_circles: {
+    short: 'Shoulder Circles',
+    cue: 'Big smooth arm circles & shoulder pass-throughs to open chest & delts',
+  },
+  squat_mobility: {
+    short: 'Deep Squat Pry',
+    cue: 'Sit tall into a slow bodyweight squat, opening hips, knees & ankles',
+  },
+  thoracic_twist: {
+    short: 'Thoracic Twist',
+    cue: 'Rotate upper back smoothly side-to-side to unlock spine & lats',
+  },
+  jumping_jacks: {
+    short: 'Jumping Jacks',
+    cue: 'Crisp overhead arm sweeps & light steps to elevate heart rate safely',
+  },
+  hip_hinge: {
+    short: 'Hip Hinge',
+    cue: 'Push hips back with a flat neutral spine to warm hamstrings & lower back',
+  },
+  full_body_flow: {
+    short: 'Squat & Reach',
+    cue: 'Drop smoothly into a squat, then stand tall reaching arms overhead',
+  },
 };
 
 function drawWarmupFrame(
@@ -25,37 +41,38 @@ function drawWarmupFrame(
   h: number,
   kind: WarmupAnimationKind,
   phase: number,
+  opacity = 1,
 ): void {
   ctx.clearRect(0, 0, w, h);
 
-  const cycle = (Math.sin(phase) + 1) / 2; // 0..1 smooth pulse
-  const scale = Math.min(w / 460, h / 290, 1.35);
+  const cycle = (Math.sin(phase) + 1) / 2;
+  const scale = Math.min(w / 460, h / 280, 1.48);
 
   ctx.save();
-  ctx.translate(w * 0.5, h * 0.48);
+  ctx.globalAlpha = opacity;
+  ctx.translate(w * 0.5, h * 0.49);
   ctx.scale(scale, scale);
 
-  // Warm ambient floor halo
-  const haloGrad = ctx.createRadialGradient(0, 88, 10, 0, 88, 150);
-  haloGrad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
+  // Illuminated floor glow under centered figure
+  const haloGrad = ctx.createRadialGradient(0, 88, 12, 0, 88, 170);
+  haloGrad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
   haloGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
   ctx.fillStyle = haloGrad;
   ctx.beginPath();
-  ctx.ellipse(0, 88, 150, 26, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 88, 170, 28, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = 'rgba(255, 253, 243, 0.16)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(-135, 88);
-  ctx.lineTo(135, 88);
+  ctx.moveTo(-150, 88);
+  ctx.lineTo(150, 88);
   ctx.stroke();
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
   if (kind === 'arm_circles') {
-    // Rotating full shoulder circles + subtle knee bounce
     const bounce = Math.sin(phase * 2) * 3;
     ctx.strokeStyle = '#fffdf3';
     ctx.lineWidth = 5;
@@ -63,7 +80,6 @@ function drawWarmupFrame(
     ctx.arc(0, -56 + bounce, 15, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Torso & legs
     ctx.beginPath();
     ctx.moveTo(0, -39 + bounce);
     ctx.lineTo(0, 24 + bounce);
@@ -73,8 +89,7 @@ function drawWarmupFrame(
     ctx.lineTo(22, 86);
     ctx.stroke();
 
-    // Subtle circular path ring
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.32)';
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.34)';
     ctx.setLineDash([5, 6]);
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -85,7 +100,6 @@ function drawWarmupFrame(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Rotating arms
     const lx = -20 + Math.cos(phase + Math.PI) * 44;
     const ly = -24 + bounce + Math.sin(phase + Math.PI) * 44;
     const rx = 20 + Math.cos(-phase) * 44;
@@ -111,7 +125,6 @@ function drawWarmupFrame(
     const hipY = 18 + depth * 0.55;
     const hipX = -10 - cycle * 12;
 
-    // Head & spine
     ctx.strokeStyle = '#fffdf3';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -122,7 +135,6 @@ function drawWarmupFrame(
     ctx.lineTo(hipX, hipY);
     ctx.stroke();
 
-    // Legs in squat mobility sit
     ctx.strokeStyle = '#10b981';
     ctx.lineWidth = 5.5;
     ctx.beginPath();
@@ -134,9 +146,7 @@ function drawWarmupFrame(
     ctx.lineTo(-32, 86);
     ctx.stroke();
 
-    // Dynamic arms counterweight / overhead reach on ascent
-    const armReach =
-      kind === 'full_body_flow' ? (1 - cycle) * 72 : cycle * 38;
+    const armReach = kind === 'full_body_flow' ? (1 - cycle) * 72 : cycle * 38;
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -153,7 +163,6 @@ function drawWarmupFrame(
     ctx.arc(0, -56 + bounce, 15, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Athletic hinge torso
     ctx.beginPath();
     ctx.moveTo(0, -39 + bounce);
     ctx.lineTo(-10, 22 + bounce);
@@ -163,7 +172,6 @@ function drawWarmupFrame(
     ctx.lineTo(16, 86);
     ctx.stroke();
 
-    // Open-book arm sweeps left/right
     const reachX = twist * 58;
     const reachY = -28 - Math.abs(twist) * 32;
     ctx.strokeStyle = '#10b981';
@@ -190,7 +198,6 @@ function drawWarmupFrame(
     ctx.arc(shoulderX + 8, shoulderY - 18, 15, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Flat back pushing hips backward
     const hipX = -6 - hinge * 22;
     ctx.beginPath();
     ctx.moveTo(shoulderX, shoulderY);
@@ -208,7 +215,6 @@ function drawWarmupFrame(
     ctx.lineTo(10, 86);
     ctx.stroke();
 
-    // Arms reaching cleanly along shins / chest
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 4.5;
     ctx.beginPath();
@@ -216,7 +222,6 @@ function drawWarmupFrame(
     ctx.lineTo(shoulderX - 6, shoulderY + 44);
     ctx.stroke();
   } else {
-    // jumping_jacks: high-energy overhead jump/march
     const open = cycle;
     const liftY = open * 10;
 
@@ -231,7 +236,6 @@ function drawWarmupFrame(
     ctx.lineTo(0, 22 - liftY);
     ctx.stroke();
 
-    // Legs opening wide
     const footSpread = 12 + open * 30;
     ctx.strokeStyle = '#10b981';
     ctx.lineWidth = 5.5;
@@ -242,7 +246,6 @@ function drawWarmupFrame(
     ctx.lineTo(footSpread, 84 - liftY * 0.4);
     ctx.stroke();
 
-    // Arms sweeping overhead
     const handX = 18 + Math.sin(open * Math.PI) * 38;
     const handY = 20 - open * 92 - liftY;
     ctx.strokeStyle = '#f59e0b';
@@ -263,20 +266,36 @@ export function WarmupStage({
   warmupLeft,
   timerRunning,
   isDoneToday,
-  checkedSteps,
-  onToggleStep,
 }: WarmupStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef(0);
+  const [previewIdx, setPreviewIdx] = useState(0);
 
+  const sequence =
+    warmup.sequence.length > 0
+      ? warmup.sequence
+      : (['arm_circles'] as WarmupAnimationKind[]);
   const totalSec = Math.max(1, warmup.durationSeconds);
   const elapsedSec = Math.max(0, totalSec - warmupLeft);
   const progressPct = Math.min(100, Math.max(0, Math.round((elapsedSec / totalSec) * 100)));
-  const activeStepIdx = Math.min(
-    warmup.steps.length - 1,
-    Math.floor((elapsedSec / totalSec) * warmup.steps.length),
+
+  // Continuous loop across all 6 animations when previewing before Start,
+  // or evenly timed across all 6 moves during the active warm-up countdown.
+  useEffect(() => {
+    if (timerRunning || elapsedSec > 0) return;
+    const id = window.setInterval(() => {
+      setPreviewIdx((prev) => (prev + 1) % sequence.length);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [elapsedSec, sequence.length, timerRunning]);
+
+  const timedIdx = Math.min(
+    sequence.length - 1,
+    Math.floor((elapsedSec / totalSec) * sequence.length),
   );
-  const currentStepText = warmup.steps[activeStepIdx] ?? warmup.focus;
+  const activeMoveIdx = timerRunning || elapsedSec > 0 ? timedIdx : previewIdx;
+  const activeKind = sequence[activeMoveIdx] ?? sequence[0];
+  const activeMeta = MOVE_META[activeKind];
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -301,12 +320,12 @@ export function WarmupStage({
 
     let raf = 0;
     const tick = () => {
-      phaseRef.current += timerRunning ? 0.055 : 0.025;
+      phaseRef.current += timerRunning ? 0.055 : 0.032;
       drawWarmupFrame(
         ctx,
         canvas.clientWidth,
         canvas.clientHeight,
-        warmup.animationKind,
+        activeKind,
         phaseRef.current,
       );
       if (!prefersReduced) {
@@ -320,7 +339,7 @@ export function WarmupStage({
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
-  }, [timerRunning, warmup.animationKind]);
+  }, [activeKind, timerRunning]);
 
   const statusLabel = isDoneToday
     ? 'WARM-UP COMPLETED ✓'
@@ -328,79 +347,79 @@ export function WarmupStage({
       ? 'WARM-UP ACTIVE'
       : elapsedSec > 0
         ? 'WARM-UP PAUSED'
-        : 'READY TO START WARM-UP';
+        : 'FULL-BODY PRE-WORKOUT';
 
   return (
-    <div className="media-grid">
-      <div className={`warmup-anim-card ${timerRunning ? 'is-running' : ''}`}>
+    <div className="warmup-solo-stage">
+      <div className={`warmup-anim-card warmup-anim-centered ${timerRunning ? 'is-running' : ''}`}>
         <div className="warmup-anim-topbar">
-          <span className={`warmup-status-badge ${timerRunning ? 'running' : isDoneToday ? 'done' : ''}`}>
+          <span
+            className={`warmup-status-badge ${timerRunning ? 'running' : isDoneToday ? 'done' : ''}`}
+          >
             <span className="warmup-live-dot" />
             {statusLabel}
           </span>
-          <span className="warmup-motion-label">{ANIMATION_LABELS[warmup.animationKind]}</span>
+          <span className="warmup-motion-label">
+            Move {activeMoveIdx + 1} of {sequence.length} · {activeMeta.short}
+          </span>
         </div>
 
-        <div className="warmup-canvas-wrap" role="img" aria-label={`Animated warm-up: ${warmup.title}`}>
+        <div
+          className="warmup-canvas-wrap warmup-canvas-tall"
+          role="img"
+          aria-label={`Full-body warm-up animation: ${activeMeta.short}`}
+        >
           <canvas ref={canvasRef} className="warmup-canvas-el" />
 
           <div className="warmup-progress-chip" aria-hidden="true">
-            <svg width="52" height="52" viewBox="0 0 52 52">
+            <svg width="56" height="56" viewBox="0 0 56 56">
               <circle
-                cx="26"
-                cy="26"
-                r="21"
+                cx="28"
+                cy="28"
+                r="23"
                 fill="none"
                 stroke="rgba(255,255,255,0.16)"
                 strokeWidth="5"
               />
               <circle
-                cx="26"
-                cy="26"
-                r="21"
+                cx="28"
+                cy="28"
+                r="23"
                 fill="none"
                 stroke="#10b981"
                 strokeWidth="5"
                 strokeLinecap="round"
-                strokeDasharray={`${Math.PI * 42}`}
-                strokeDashoffset={`${Math.PI * 42 * (1 - progressPct / 100)}`}
-                transform="rotate(-90 26 26)"
+                strokeDasharray={`${Math.PI * 46}`}
+                strokeDashoffset={`${Math.PI * 46 * (1 - progressPct / 100)}`}
+                transform="rotate(-90 28 28)"
               />
             </svg>
             <span className="warmup-pct-text">{progressPct}%</span>
           </div>
         </div>
 
-        <div className="video-bar-strip">
-          <span className="video-cue-pill">
-            Step {activeStepIdx + 1}: {currentStepText}
-          </span>
-          <span className="video-audio-pill audible">Guided Animation · No Video Audio Needed</span>
+        <div className="warmup-phase-strip" aria-label="Combined Warm-Up Animations">
+          {sequence.map((kind, idx) => {
+            const isCurrent = idx === activeMoveIdx;
+            const isPast = (timerRunning || elapsedSec > 0) && idx < activeMoveIdx;
+            return (
+              <button
+                key={`${kind}-${idx}`}
+                type="button"
+                className={`warmup-phase-pill ${isCurrent ? 'active' : isPast ? 'done' : ''}`}
+                onClick={() => setPreviewIdx(idx)}
+                disabled={timerRunning || elapsedSec > 0}
+              >
+                <span>{isPast ? '✓' : idx + 1}.</span>
+                <span>{MOVE_META[kind].short}</span>
+              </button>
+            );
+          })}
         </div>
-      </div>
 
-      <div className="muscle-card warmup-checklist-card" aria-label="Warm-Up Checklist">
-        <div className="muscle-info" style={{ width: '100%' }}>
-          <div className="muscle-heading">Pre-Workout Warm-Up Sequence</div>
-          <div className="warmup-steps-list">
-            {warmup.steps.map((step, idx) => {
-              const checked = Boolean(checkedSteps[idx]);
-              const isCurrent = timerRunning && idx === activeStepIdx && !checked;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  className={`warmup-step-item ${checked ? 'checked' : ''} ${
-                    isCurrent ? 'current' : ''
-                  }`}
-                  onClick={() => onToggleStep(idx)}
-                >
-                  <span className="warmup-step-num">{checked ? '✓' : idx + 1}</span>
-                  <span className="warmup-step-text">{step}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="video-bar-strip">
+          <span className="video-cue-pill">{activeMeta.cue}</span>
+          <span className="video-audio-pill audible">All {sequence.length} Moves Combined</span>
         </div>
       </div>
     </div>
