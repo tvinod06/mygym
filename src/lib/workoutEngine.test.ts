@@ -168,4 +168,34 @@ describe('workoutEngine', () => {
     expect(JSON.stringify(cleaned)).not.toContain('AQA-secret-refresh-token');
     expect(JSON.stringify(cleaned)).not.toContain('secret-client-id');
   });
+
+  it('includes a tailored pre-workout warm-up and verified split videos for every day and exercise', () => {
+    const deprecatedMismatchedIds = new Set([
+      '9R-3UT1Vd9o',
+      'dZ-ScqoKicw',
+      '1DlLe1r0i74',
+      'wyU4gwpOO3k',
+      'VIZX2Ru9qU8',
+      'FZMyLHr00Y4',
+    ]);
+    let exerciseCount = 0;
+    for (const day of FIVE_DAY_PROGRAM) {
+      expect(day.warmup).toBeDefined();
+      expect(day.warmup!.durationSeconds).toBeGreaterThanOrEqual(180);
+      expect(day.warmup!.steps.length).toBeGreaterThanOrEqual(3);
+      expect(day.warmup!.youtubeVideoId).toMatch(/^[A-Za-z0-9_-]{11}$/);
+
+      for (const ex of day.exercises) {
+        exerciseCount += 1;
+        expect(deprecatedMismatchedIds.has(ex.youtubeFormVideoId)).toBe(false);
+        expect(ex.videoGuides?.length).toBeGreaterThanOrEqual(1);
+        expect(ex.videoGuides![0].id).toBe(ex.youtubeFormVideoId);
+        for (const clip of ex.videoGuides!) {
+          expect(clip.id).toMatch(/^[A-Za-z0-9_-]{11}$/);
+          expect(deprecatedMismatchedIds.has(clip.id)).toBe(false);
+        }
+      }
+    }
+    expect(exerciseCount).toBe(25);
+  });
 });

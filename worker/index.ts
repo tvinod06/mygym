@@ -5,6 +5,9 @@ export interface ActiveTrainingCheckpoint {
   selectedProgramIndex: number;
   exerciseIdx: number;
   currentSet: number;
+  inWarmup?: boolean;
+  warmupLeft?: number;
+  completedWarmupDays?: string[];
   guideMode: 'photo' | 'demo' | 'video';
   timerPhase: 'demo' | 'work' | 'rest';
   demoLeft: number;
@@ -15,6 +18,47 @@ export interface ActiveTrainingCheckpoint {
   stageFullscreen: boolean;
   updatedAt: string;
 }
+
+export type SpotifyBackendStatus = {
+  hasClientId: boolean;
+  linked: boolean;
+  hasRefreshToken: boolean;
+  hasStreamingScope: boolean;
+  expiresAt: number | null;
+  grantedScope?: string;
+  accountId?: string;
+  displayName?: string;
+};
+
+export type SpotifyPlaylistPayload = {
+  id: string;
+  app: 'spotify';
+  title: string;
+  sub: string;
+  embedUrl: string;
+  uri?: string;
+  thumb: string;
+};
+
+export type SpotifyPublicAccount = {
+  accountId?: string;
+  displayName?: string;
+  playlists?: SpotifyPlaylistPayload[];
+  playlistsCachedAt?: number;
+  quotaExceeded?: boolean;
+  grantedScope?: string;
+};
+
+type SpotifyAuthRow = {
+  client_id: string | null;
+  access_token: string | null;
+  refresh_token: string | null;
+  expires_at: number | null;
+  granted_scope: string | null;
+  account_id: string | null;
+  display_name: string | null;
+  updated_at: string;
+};
 
 export interface ExerciseCompletionLogPayload {
   id: string;
@@ -110,6 +154,18 @@ export class GymHouseholdDO extends DurableObject<Env> {
         CREATE TABLE IF NOT EXISTS media_connections (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           config_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS spotify_auth (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          client_id TEXT,
+          access_token TEXT,
+          refresh_token TEXT,
+          expires_at INTEGER,
+          granted_scope TEXT,
+          account_id TEXT,
+          display_name TEXT,
           updated_at TEXT NOT NULL
         );
 
@@ -542,6 +598,410 @@ export class GymHouseholdDO extends DurableObject<Env> {
     return { ok: true, updatedAt: new Date().toISOString() };
   }
 
+  private readSpotifyAuthRow(): SpotifyAuthRow | null {
+    return (
+      this.ctx.storage.sql
+        .exec<SpotifyAuthRow>('SELECT * FROM spotify_auth WHERE id = 1')
+        .toArray()[0] ?? null
+    );
+  }
+
+  private resolveSpotifyClientId(override?: string): string {
+    const trimmedOverride = override?.trim();
+    if (trimmedOverride) return trimmedOverride;
+    const row = this.readSpotifyAuthRow();
+    if (row?.client_id?.trim()) return row.client_id.trim();
+    const envClient = (this.env as unknown as Record<string, string | undefined>).SPOTIFY_CLIENT_ID;
+    return envClient?.trim() || '';
+  }
+
+  private upsertSpotifyAuthRow(next: Partial<SpotifyAuthRow>): void {
+    const existing = this.readSpotifyAuthRow();
+    const now = new Date().toISOString();
+    const merged: SpotifyAuthRow = {
+      client_id: next.client_id !== undefined ? next.client_id : existing?.client_id ?? null,
+      access_token: next.access_token !== undefined ? next.access_token : existing?.access_token ?? null,
+      refresh_token: next.refresh_token !== undefined ? next.refresh_token : existing?.refresh_token ?? null,
+      expires_at: next.expires_at !== undefined ? next.expires_at : existing?.expires_at ?? null,
+      granted_scope: next.granted_scope !== undefined ? next.granted_scope : existing?.granted_scope ?? null,
+      account_id: next.account_id !== undefined ? next.account_id : existing?.account_id ?? null,
+      display_name: next.display_name !== undefined ? next.display_name : existing?.display_name ?? null,
+      updated_at: now,
+    };
+    this.ctx.storage.sql.exec(
+      `INSERT INTO spotify_auth (
+        id, client_id, access_token, refresh_token, expires_at,
+        granted_scope, account_id, display_name, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        client_id = excluded.client_id,
+        access_token = excluded.access_token,
+        refresh_token = excluded.refresh_token,
+        expires_at = excluded.expires_at,
+        granted_scope = excluded.granted_scope,
+        account_id = excluded.account_id,
+        display_name = excluded.display_name,
+        updated_at = excluded.updated_at`,
+      merged.client_id,
+      merged.access_token,
+      merged.refresh_token,
+      merged.expires_at,
+      merged.granted_scope,
+      merged.account_id,
+      merged.display_name,
+      merged.updated_at,
+    );
+  }
+
+  private syncSpotifyMetadataToCloud(meta: SpotifyPublicAccount | undefined): void {
+    const mediaRow = this.ctx.storage.sql
+      .exec<{ config_json: string }>('SELECT config_json FROM media_connections WHERE id = 1')
+      .toArray()[0];
+    const currentConfig = mediaRow
+      ? (JSON.parse(mediaRow.config_json) as Record<string, unknown>)
+      : { customMusicEmbeds: {}, savedLibrary: [] };
+    const nextConfig = sanitizeMediaConfigForCloud({
+      ...currentConfig,
+      spotify: meta,
+    });
+    const now = new Date().toISOString();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO media_connections (id, config_json, updated_at)
+       VALUES (1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         config_json = excluded.config_json,
+         updated_at = excluded.updated_at`,
+      JSON.stringify(nextConfig),
+      now,
+    );
+    const updatedState = this.readState();
+    if (updatedState) {
+      this.broadcastState(updatedState);
+    }
+  }
+
+  async getSpotifyStatus(): Promise<SpotifyBackendStatus> {
+    const row = this.readSpotifyAuthRow();
+    const clientId = this.resolveSpotifyClientId();
+    const scope = row?.granted_scope ?? undefined;
+    return {
+      hasClientId: Boolean(clientId),
+      linked: Boolean(row?.access_token || row?.refresh_token),
+      hasRefreshToken: Boolean(row?.refresh_token),
+      hasStreamingScope: Boolean(scope?.split(/\s+/).includes('streaming')),
+      expiresAt: row?.expires_at ?? null,
+      grantedScope: scope,
+      accountId: row?.account_id ?? undefined,
+      displayName: row?.display_name ?? undefined,
+    };
+  }
+
+  async saveSpotifyClientId(clientId: string): Promise<SpotifyBackendStatus> {
+    const cleanId = clientId.trim();
+    if (cleanId) {
+      const existing = this.readSpotifyAuthRow();
+      const switchedApp = Boolean(existing?.client_id && existing.client_id !== cleanId);
+      if (switchedApp) {
+        this.upsertSpotifyAuthRow({
+          client_id: cleanId,
+          access_token: null,
+          refresh_token: null,
+          expires_at: null,
+          granted_scope: null,
+          account_id: null,
+          display_name: null,
+        });
+      } else {
+        this.upsertSpotifyAuthRow({ client_id: cleanId });
+      }
+    }
+    return this.getSpotifyStatus();
+  }
+
+  async buildSpotifyAuthorizeUrl(params: {
+    clientId?: string;
+    redirectUri: string;
+    codeChallenge: string;
+    state: string;
+    scopes: string;
+  }): Promise<{ ok: boolean; authorizeUrl?: string; error?: string }> {
+    if (params.clientId?.trim()) {
+      await this.saveSpotifyClientId(params.clientId);
+    }
+    const resolvedId = this.resolveSpotifyClientId(params.clientId);
+    if (!resolvedId) {
+      return {
+        ok: false,
+        error: 'Enter your Spotify App Client ID once to save it for the whole household.',
+      };
+    }
+    const qs = new URLSearchParams({
+      client_id: resolvedId,
+      response_type: 'code',
+      redirect_uri: params.redirectUri,
+      state: params.state,
+      code_challenge_method: 'S256',
+      code_challenge: params.codeChallenge,
+      scope: params.scopes,
+    });
+    return {
+      ok: true,
+      authorizeUrl: `https://accounts.spotify.com/authorize?${qs.toString()}`,
+    };
+  }
+
+  async exchangeSpotifyCode(params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    clientId?: string;
+  }): Promise<{
+    ok: boolean;
+    status?: number;
+    error?: string;
+    accessToken?: string;
+    expiresAt?: number;
+    grantedScope?: string;
+    account?: SpotifyPublicAccount;
+    backendStatus?: SpotifyBackendStatus;
+  }> {
+    const resolvedId = this.resolveSpotifyClientId(params.clientId);
+    if (!resolvedId) {
+      return { ok: false, status: 400, error: 'Missing Spotify Client ID on backend.' };
+    }
+
+    const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: resolvedId,
+        grant_type: 'authorization_code',
+        code: params.code,
+        redirect_uri: params.redirectUri,
+        code_verifier: params.codeVerifier,
+      }),
+    });
+
+    if (!tokenRes.ok) {
+      let msg = 'Check your Redirect URI in Spotify Dashboard.';
+      try {
+        const errJson = (await tokenRes.json()) as { error_description?: string; message?: string };
+        msg = errJson.error_description || errJson.message || msg;
+      } catch {
+        // ignore parse failure
+      }
+      return {
+        ok: false,
+        status: tokenRes.status,
+        error: `Spotify authorization failed (${tokenRes.status}): ${msg}`,
+      };
+    }
+
+    const tokenData = (await tokenRes.json()) as {
+      access_token: string;
+      refresh_token?: string;
+      expires_in: number;
+      scope?: string;
+    };
+    const expiresAt = Date.now() + tokenData.expires_in * 1000;
+
+    let accountId = 'spotify-user';
+    let displayName = 'Spotify Member';
+    let playlists: SpotifyPlaylistPayload[] = [];
+
+    try {
+      const meRes = await fetch('https://api.spotify.com/v1/me', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (meRes.ok) {
+        const me = (await meRes.json()) as {
+          account_id?: string;
+          id?: string;
+          display_name?: string | null;
+        };
+        accountId = me.account_id || me.id || accountId;
+        displayName = me.display_name || accountId || displayName;
+      }
+      const plRes = await fetch('https://api.spotify.com/v1/me/playlists?limit=8', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (plRes.ok) {
+        const plData = (await plRes.json()) as {
+          items?: Array<{
+            id: string;
+            name: string;
+            uri: string;
+            items?: { total?: number };
+            tracks?: { total?: number };
+            images?: Array<{ url: string }>;
+          }>;
+        };
+        playlists = (plData.items ?? []).map((pl) => ({
+          id: `sp-${pl.id}`,
+          app: 'spotify',
+          title: pl.name,
+          sub: `Spotify · ${pl.items?.total ?? pl.tracks?.total ?? 0} tracks`,
+          embedUrl: `https://open.spotify.com/embed/playlist/${pl.id}?utm_source=generator&theme=0`,
+          uri: pl.uri,
+          thumb: pl.images?.[0]?.url || '/images/juice-2.jpg',
+        }));
+      }
+    } catch {
+      // Keep valid OAuth tokens even if initial profile lookup is transient
+    }
+
+    this.upsertSpotifyAuthRow({
+      client_id: resolvedId,
+      access_token: tokenData.access_token,
+      refresh_token: tokenData.refresh_token ?? null,
+      expires_at: expiresAt,
+      granted_scope: tokenData.scope ?? null,
+      account_id: accountId,
+      display_name: displayName,
+    });
+
+    const publicAccount: SpotifyPublicAccount = {
+      accountId,
+      displayName,
+      playlists,
+      playlistsCachedAt: Date.now(),
+      quotaExceeded: false,
+      grantedScope: tokenData.scope,
+    };
+    this.syncSpotifyMetadataToCloud(publicAccount);
+
+    return {
+      ok: true,
+      accessToken: tokenData.access_token,
+      expiresAt,
+      grantedScope: tokenData.scope,
+      account: publicAccount,
+      backendStatus: await this.getSpotifyStatus(),
+    };
+  }
+
+  async getSpotifySdkToken(): Promise<{
+    ok: boolean;
+    status?: number;
+    code?: string;
+    error?: string;
+    accessToken?: string;
+    expiresAt?: number;
+    grantedScope?: string;
+    accountId?: string;
+    displayName?: string;
+  }> {
+    const row = this.readSpotifyAuthRow();
+    const clientId = this.resolveSpotifyClientId();
+    if (!row || (!row.access_token && !row.refresh_token)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'reauth_required',
+        error: 'Spotify session not linked in cloud yet.',
+      };
+    }
+
+    const validNow =
+      Boolean(row.access_token) &&
+      typeof row.expires_at === 'number' &&
+      Date.now() < row.expires_at - 90_000;
+
+    if (validNow && row.access_token) {
+      return {
+        ok: true,
+        accessToken: row.access_token,
+        expiresAt: row.expires_at ?? Date.now() + 300_000,
+        grantedScope: row.granted_scope ?? undefined,
+        accountId: row.account_id ?? undefined,
+        displayName: row.display_name ?? undefined,
+      };
+    }
+
+    if (!row.refresh_token || !clientId) {
+      this.upsertSpotifyAuthRow({
+        access_token: null,
+        expires_at: null,
+      });
+      return {
+        ok: false,
+        status: 401,
+        code: 'reauth_required',
+        error: 'Spotify refresh token unavailable. Please sign in once.',
+      };
+    }
+
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: 'refresh_token',
+        refresh_token: row.refresh_token,
+      }),
+    });
+
+    if (!res.ok) {
+      this.upsertSpotifyAuthRow({
+        access_token: null,
+        refresh_token: null,
+        expires_at: null,
+        granted_scope: null,
+      });
+      return {
+        ok: false,
+        status: res.status,
+        code: 'reauth_required',
+        error: 'Spotify session expired. Please sign in to Spotify again.',
+      };
+    }
+
+    const data = (await res.json()) as {
+      access_token: string;
+      refresh_token?: string;
+      expires_in: number;
+      scope?: string;
+    };
+    const nextExpiresAt = Date.now() + data.expires_in * 1000;
+    const nextScope = data.scope ?? row.granted_scope ?? undefined;
+
+    this.upsertSpotifyAuthRow({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token ?? row.refresh_token,
+      expires_at: nextExpiresAt,
+      granted_scope: nextScope ?? null,
+    });
+
+    return {
+      ok: true,
+      accessToken: data.access_token,
+      expiresAt: nextExpiresAt,
+      grantedScope: nextScope,
+      accountId: row.account_id ?? undefined,
+      displayName: row.display_name ?? undefined,
+    };
+  }
+
+  async disconnectSpotify(clearClientId = false): Promise<{
+    ok: true;
+    backendStatus: SpotifyBackendStatus;
+  }> {
+    this.upsertSpotifyAuthRow({
+      ...(clearClientId ? { client_id: null } : {}),
+      access_token: null,
+      refresh_token: null,
+      expires_at: null,
+      granted_scope: null,
+      account_id: null,
+      display_name: null,
+    });
+    this.syncSpotifyMetadataToCloud(undefined);
+    return {
+      ok: true,
+      backendStatus: await this.getSpotifyStatus(),
+    };
+  }
+
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') === 'websocket') {
       const pair = new WebSocketPair();
@@ -648,6 +1108,69 @@ export default {
       const body = (await request.json()) as ExerciseCompletionLogPayload;
       const result = await stub.logExerciseProgress(body);
       return withCors(Response.json(result));
+    }
+
+    if (url.pathname === '/api/spotify/status' && request.method === 'GET') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const status = await stub.getSpotifyStatus();
+      const res = withCors(Response.json(status));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/spotify/client' && request.method === 'POST') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const body = (await request.json()) as { clientId?: string };
+      const status = await stub.saveSpotifyClientId(body.clientId ?? '');
+      const res = withCors(Response.json({ ok: true, backendStatus: status }));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/spotify/authorize-url' && request.method === 'POST') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const body = (await request.json()) as {
+        clientId?: string;
+        redirectUri: string;
+        codeChallenge: string;
+        state: string;
+        scopes: string;
+      };
+      const result = await stub.buildSpotifyAuthorizeUrl(body);
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : 400 }));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/spotify/exchange' && request.method === 'POST') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const body = (await request.json()) as {
+        code: string;
+        codeVerifier: string;
+        redirectUri: string;
+        clientId?: string;
+      };
+      const result = await stub.exchangeSpotifyCode(body);
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 400 }));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/spotify/sdk-token' && request.method === 'POST') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const result = await stub.getSpotifySdkToken();
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 401 }));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/spotify/disconnect' && request.method === 'POST') {
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const body = (await request.json().catch(() => ({}))) as { clearClientId?: boolean };
+      const result = await stub.disconnectSpotify(Boolean(body.clearClientId));
+      const res = withCors(Response.json(result));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
     }
 
     if (url.pathname.startsWith('/api/')) {

@@ -29,7 +29,11 @@ import {
   type Direction,
 } from './lib/remoteNav';
 import { playTone, speakCoach, stopCoachSpeech } from './lib/sound';
-import { completeSpotifyCallbackIfPresent } from './lib/spotifyAuth';
+import {
+  completeSpotifyCallbackIfPresent,
+  hydrateSpotifyFromBackend,
+  type SpotifyBackendStatus,
+} from './lib/spotifyAuth';
 import {
   getHouseholdId,
   loadPersistedState,
@@ -105,6 +109,10 @@ export function App() {
   // Always start on the Landing Screen asking "Who is training right now?"
   const [screen, setScreen] = useState<AppScreen>('landing');
   const [musicMinimized, setMusicMinimized] = useState<boolean>(true);
+  const [spotifyBackendStatus, setSpotifyBackendStatus] = useState<SpotifyBackendStatus | null>(
+    null,
+  );
+  const [spotifyPlaying, setSpotifyPlaying] = useState<boolean>(false);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
   const partnerAProfile = profiles[0];
@@ -119,6 +127,24 @@ export function App() {
   );
   const [exerciseIdx, setExerciseIdx] = useState<number>(initial.activeTraining.exerciseIdx);
   const [currentSet, setCurrentSet] = useState<number>(initial.activeTraining.currentSet);
+  const [completedWarmupDays, setCompletedWarmupDays] = useState<string[]>(
+    initial.activeTraining.completedWarmupDays ?? [],
+  );
+  const [inWarmup, setInWarmup] = useState<boolean>(() => {
+    const startDay =
+      FIVE_DAY_PROGRAM[initial.activeTraining.selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
+    const startWarmKey = `${getTodayISO()}:day${startDay.dayNumber}`;
+    if ((initial.activeTraining.completedWarmupDays ?? []).includes(startWarmKey)) {
+      return false;
+    }
+    return initial.activeTraining.inWarmup ?? Boolean(startDay.warmup);
+  });
+  const [warmupLeft, setWarmupLeft] = useState<number>(() => {
+    const startDay =
+      FIVE_DAY_PROGRAM[initial.activeTraining.selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
+    return initial.activeTraining.warmupLeft ?? startDay.warmup?.durationSeconds ?? 240;
+  });
+  const [warmupCheckedSteps, setWarmupCheckedSteps] = useState<boolean[]>([]);
 
   // Modals & Celebrations
   const [restModalOpen, setRestModalOpen] = useState(false);
@@ -186,6 +212,9 @@ export function App() {
       selectedProgramIndex,
       exerciseIdx,
       currentSet,
+      inWarmup,
+      warmupLeft,
+      completedWarmupDays,
       guideMode: 'video',
       timerPhase,
       demoLeft,
@@ -212,10 +241,12 @@ export function App() {
   }, [
     activeMediaApp,
     activeProfileId,
+    completedWarmupDays,
     currentSet,
     demoLeft,
     exerciseIdx,
     exerciseLogs,
+    inWarmup,
     mediaConfig,
     profiles,
     restDuration,
@@ -226,6 +257,7 @@ export function App() {
     timerPhase,
     timerRunning,
     voiceEnabled,
+    warmupLeft,
     workElapsed,
   ]);
 
@@ -247,6 +279,14 @@ export function App() {
       setSelectedProgramIndex(cp.selectedProgramIndex);
       setExerciseIdx(cp.exerciseIdx);
       setCurrentSet(cp.currentSet);
+      const dayForCp = FIVE_DAY_PROGRAM[cp.selectedProgramIndex] ?? FIVE_DAY_PROGRAM[0];
+      const warmKey = `${getTodayISO()}:day${dayForCp.dayNumber}`;
+      const cpDoneWarmups = cp.completedWarmupDays ?? [];
+      setCompletedWarmupDays(cpDoneWarmups);
+      setInWarmup(
+        cpDoneWarmups.includes(warmKey) ? false : cp.inWarmup ?? Boolean(dayForCp.warmup),
+      );
+      setWarmupLeft(cp.warmupLeft ?? dayForCp.warmup?.durationSeconds ?? 240);
       setTimerPhase(cp.timerPhase);
       setDemoLeft(cp.demoLeft);
       setWorkElapsed(cp.workElapsed ?? 0);
@@ -259,7 +299,7 @@ export function App() {
     }, 50);
   }, []);
 
-  // 1. Cloudflare Durable Object hydration + Spotify PKCE callback + WebSocket real-time sync
+  // 1. Cloudflare Durable Object hydration + backend Spotify persistence + WebSocket sync
   useEffect(() => {
     let active = true;
     let ws: WebSocket | null = null;
@@ -287,20 +327,45 @@ export function App() {
       }
 
       try {
-        const spotifyAccount = await completeSpotifyCallbackIfPresent();
-        if (spotifyAccount && active) {
+        const callbackRes = await completeSpotifyCallbackIfPresent(householdId);
+        if (callbackRes && active) {
+          setSpotifyBackendStatus(callbackRes.backendStatus ?? null);
           baseState = {
             ...baseState,
             mediaConfig: {
               ...baseState.mediaConfig,
-              spotify: spotifyAccount,
+              spotify: callbackRes.account,
             },
             updatedAt: new Date().toISOString(),
           };
-          setStatusBanner(`Spotify connected: ${spotifyAccount.displayName}`);
+          setStatusBanner(`Spotify connected: ${callbackRes.account.displayName}`);
           applyCloudState(baseState);
           void pushCloudHouseholdState(householdId, baseState);
         } else {
+          const hydratedSpotify = await hydrateSpotifyFromBackend(householdId);
+          if (active) {
+            setSpotifyBackendStatus(hydratedSpotify.status);
+            if (hydratedSpotify.accountUpdate) {
+              baseState = {
+                ...baseState,
+                mediaConfig: {
+                  ...baseState.mediaConfig,
+                  spotify: {
+                    ...(baseState.mediaConfig.spotify ?? {}),
+                    ...hydratedSpotify.accountUpdate,
+                  },
+                },
+              };
+            } else if (hydratedSpotify.status && !hydratedSpotify.status.linked) {
+              baseState = {
+                ...baseState,
+                mediaConfig: {
+                  ...baseState.mediaConfig,
+                  spotify: undefined,
+                },
+              };
+            }
+          }
           applyCloudState(baseState);
         }
       } catch (err) {
@@ -424,10 +489,15 @@ export function App() {
         ? day6Queue.items.map((item) => item.exercise)
         : targetDay.exercises;
     const firstEx = targetExercises[0];
+    const targetWarmKey = `${getTodayISO()}:day${targetDay.dayNumber}`;
+    const alreadyWarmed = completedWarmupDays.includes(targetWarmKey);
     setSelectedProgramIndex(programIdx);
     setExerciseIdx(0);
     setCurrentSet(1);
     setActiveTurnPartner('A');
+    setInWarmup(Boolean(targetDay.warmup) && !alreadyWarmed);
+    setWarmupLeft(targetDay.warmup?.durationSeconds ?? 240);
+    setWarmupCheckedSteps([]);
     stopCoachSpeech();
     syncExerciseTimers(firstEx.demoSeconds, firstEx.restSeconds);
   };
@@ -436,6 +506,7 @@ export function App() {
     const len = activeDayExercises.length;
     const bounded = ((targetIdx % len) + len) % len;
     const targetEx = activeDayExercises[bounded];
+    setInWarmup(false);
     setExerciseIdx(bounded);
     setCurrentSet(1);
     setActiveTurnPartner('A');
@@ -443,6 +514,15 @@ export function App() {
   };
 
   const stepExercise = (delta: number) => {
+    if (inWarmup) {
+      if (delta > 0) jumpToWorkoutIndex(0);
+      return;
+    }
+    if (delta < 0 && exerciseIdx === 0 && activeDay.warmup) {
+      setTimerRunning(false);
+      setInWarmup(true);
+      return;
+    }
     jumpToWorkoutIndex(exerciseIdx + delta);
   };
 
@@ -566,8 +646,33 @@ export function App() {
     ],
   );
 
-  // Unified Complete Set / Complete Workout action
+  const finishWarmupAndStartWorkout = useCallback(
+    (markDone = true) => {
+      const warmKey = `${getTodayISO()}:day${activeDay.dayNumber}`;
+      if (markDone) {
+        setCompletedWarmupDays((prev) => (prev.includes(warmKey) ? prev : [...prev, warmKey]));
+      }
+      const firstEx = activeDayExercises[0] ?? activeDay.exercises[0];
+      setInWarmup(false);
+      setExerciseIdx(0);
+      setCurrentSet(1);
+      setTimerPhase('work');
+      setWorkElapsed(0);
+      setRestDuration(firstEx.restSeconds);
+      setRestLeft(firstEx.restSeconds);
+      setTimerRunning(true);
+      playTone('work', soundEnabled);
+      announceWorkoutStart(firstEx, 1);
+    },
+    [activeDay.dayNumber, activeDay.exercises, activeDayExercises, announceWorkoutStart, soundEnabled],
+  );
+
+  // Unified Complete Set / Complete Workout action (or finish Warm-Up via remote/button)
   const handleCompleteSetOrWorkout = useCallback(() => {
+    if (inWarmup) {
+      finishWarmupAndStartWorkout(true);
+      return;
+    }
     const finishedExercise = currentSet >= activeExercise.setsCount;
     if (sessionMode === 'together') {
       setActiveTurnPartner((prev) => (prev === 'A' ? 'B' : 'A'));
@@ -593,6 +698,8 @@ export function App() {
   }, [
     activeExercise.setsCount,
     currentSet,
+    finishWarmupAndStartWorkout,
+    inWarmup,
     persistCompletedExercise,
     restDuration,
     sessionMode,
@@ -700,6 +807,10 @@ export function App() {
   ]);
 
   const handleStartOrNextSet = useCallback(() => {
+    if (inWarmup) {
+      setTimerRunning((r) => !r);
+      return;
+    }
     if (timerPhase === 'rest') {
       advanceAfterRest();
       return;
@@ -708,9 +819,13 @@ export function App() {
     setTimerRunning(true);
     playTone('work', soundEnabled);
     announceWorkoutStart(activeExercise, currentSet);
-  }, [activeExercise, advanceAfterRest, announceWorkoutStart, currentSet, soundEnabled, timerPhase]);
+  }, [activeExercise, advanceAfterRest, announceWorkoutStart, currentSet, inWarmup, soundEnabled, timerPhase]);
 
   const handlePauseOrResume = useCallback(() => {
+    if (inWarmup) {
+      setTimerRunning((r) => !r);
+      return;
+    }
     if (timerRunning) {
       setTimerRunning(false);
       stopCoachSpeech();
@@ -722,21 +837,35 @@ export function App() {
       setTimerRunning(true);
       playTone('rest', soundEnabled);
     }
-  }, [restDuration, soundEnabled, timerPhase, timerRunning]);
+  }, [inWarmup, restDuration, soundEnabled, timerPhase, timerRunning]);
 
   const handleStopAndReset = useCallback(() => {
     stopCoachSpeech();
     setTimerRunning(false);
+    if (inWarmup) {
+      setWarmupLeft(activeDay.warmup?.durationSeconds ?? 240);
+      return;
+    }
     setTimerPhase('work');
     setWorkElapsed(0);
     setRestLeft(restDuration);
-  }, [restDuration]);
+  }, [activeDay.warmup?.durationSeconds, inWarmup, restDuration]);
 
-  // Active Countdown / Elapsed Interval
+  // Active Countdown / Elapsed Interval (handles Warm-Up countdown, Set Elapsed, and Rest countdown)
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
-      if (timerPhase === 'work') {
+      if (inWarmup) {
+        setWarmupLeft((prev) => {
+          if (prev <= 1) {
+            playTone('complete', soundEnabled);
+            window.setTimeout(() => finishWarmupAndStartWorkout(true), 20);
+            return 0;
+          }
+          if (prev <= 4) playTone('tick', soundEnabled);
+          return prev - 1;
+        });
+      } else if (timerPhase === 'work') {
         setWorkElapsed((prev) => prev + 1);
       } else if (timerPhase === 'rest') {
         setRestLeft((prev) => {
@@ -751,7 +880,7 @@ export function App() {
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [advanceAfterRest, soundEnabled, timerPhase, timerRunning]);
+  }, [advanceAfterRest, finishWarmupAndStartWorkout, inWarmup, soundEnabled, timerPhase, timerRunning]);
 
   const handleAdjustRest = (delta: number) => {
     const nextDur = Math.max(15, Math.min(240, restDuration + delta));
@@ -759,15 +888,31 @@ export function App() {
     setRestLeft((prev) => Math.max(15, Math.min(240, prev + delta)));
   };
 
-  // Start Today's Workout -> Navigate to Page 3 (Focused Workout Interface)
+  const handleAdjustWarmup = (delta: number) => {
+    setWarmupLeft((prev) => Math.max(30, Math.min(600, prev + delta)));
+  };
+
+  // Start Today's Workout -> Starts Warm-Up first unless already done today or user picked a later exercise
   const handleStartDayWorkout = () => {
+    const warmKey = `${getTodayISO()}:day${activeDay.dayNumber}`;
+    const shouldStartWithWarmup =
+      Boolean(activeDay.warmup) && inWarmup && !completedWarmupDays.includes(warmKey);
     setScreen('workout');
     setMusicMinimized(true);
     setTimerPhase('work');
     setWorkElapsed(0);
     setTimerRunning(true);
-    playTone('work', soundEnabled);
-    announceWorkoutStart(activeExercise, currentSet);
+    if (shouldStartWithWarmup && activeDay.warmup) {
+      playTone('demo', soundEnabled);
+      speakCoach(
+        `Starting Day ${activeDay.dayNumber} Warm-Up. ${activeDay.warmup.title}.`,
+        voiceEnabled,
+      );
+    } else {
+      setInWarmup(false);
+      playTone('work', soundEnabled);
+      announceWorkoutStart(activeExercise, currentSet);
+    }
   };
 
   // Complete Day manually -> Opens Full-Day Celebration Screen
@@ -1058,6 +1203,20 @@ export function App() {
     partnerBProfile.id,
   ]);
 
+  const warmupDayKey = `${todayISO}:day${activeDay.dayNumber}`;
+  const isWarmupDoneToday = completedWarmupDays.includes(warmupDayKey);
+  const showingWarmup = Boolean(activeDay.warmup && inWarmup);
+  const activeExerciseVideos =
+    activeExercise.videoGuides && activeExercise.videoGuides.length > 0
+      ? activeExercise.videoGuides
+      : [{ id: activeExercise.youtubeFormVideoId, label: activeExercise.name }];
+
+  useEffect(() => {
+    if (screen === 'landing') {
+      setSpotifyPlaying(false);
+    }
+  }, [screen]);
+
   const clockText = formatClock(nowDate);
   const dateText = formatDateLabel(nowDate);
   const equipTagText = formatEquipmentGroup(activeExercise.equipment);
@@ -1310,7 +1469,11 @@ export function App() {
                 <p className="home-hero-sub">{activeDay.focus}</p>
 
                 <div className="workout-specs">
-                  <span className="spec-pill highlight">{activeDayExercises.length} Workouts</span>
+                  <span className="spec-pill highlight">
+                    {activeDay.warmup
+                      ? `Warm-Up + ${activeDayExercises.length} Workouts`
+                      : `${activeDayExercises.length} Workouts`}
+                  </span>
                   <span className="spec-pill">~{activeDay.estimatedMinutes} min</span>
                   <span className="spec-pill">~{activeDayCalories} kcal</span>
                   <span className="spec-pill">
@@ -1321,8 +1484,24 @@ export function App() {
 
               {statusBanner && <div className="home-banner-pill">{statusBanner}</div>}
 
-              {/* Preview of Today's Workouts */}
+              {/* Preview of Today's Warm-Up & Workouts */}
               <div className="home-workout-preview" aria-label="Workouts in today's session">
+                {activeDay.warmup && (
+                  <button
+                    type="button"
+                    className={`preview-chip ${inWarmup ? 'selected' : ''} ${
+                      isWarmupDoneToday ? 'done' : ''
+                    }`}
+                    onClick={() => {
+                      setInWarmup(true);
+                      setExerciseIdx(0);
+                    }}
+                  >
+                    <span className="preview-num">{isWarmupDoneToday ? '✓' : 'W'}</span>
+                    <span className="preview-name">Warm-Up: {activeDay.warmup.title}</span>
+                    <span className="preview-meta">{activeDay.warmup.durationMinutes} min</span>
+                  </button>
+                )}
                 {activeDayExercises.map((ex, idx) => {
                   const done = completedTodayIds.has(ex.id);
                   const d6Meta = activeDay.isOptional ? day6Queue.items[idx] : undefined;
@@ -1330,10 +1509,13 @@ export function App() {
                     <button
                       key={ex.id}
                       type="button"
-                      className={`preview-chip ${idx === exerciseIdx ? 'selected' : ''} ${
+                      className={`preview-chip ${!inWarmup && idx === exerciseIdx ? 'selected' : ''} ${
                         done ? 'done' : ''
                       }`}
-                      onClick={() => setExerciseIdx(idx)}
+                      onClick={() => {
+                        setInWarmup(false);
+                        setExerciseIdx(idx);
+                      }}
                     >
                       <span className="preview-num">{done ? '✓' : idx + 1}</span>
                       <span className="preview-name">
@@ -1506,15 +1688,38 @@ export function App() {
               type="button"
               className="nav-step-btn"
               onClick={() => stepExercise(-1)}
-              disabled={exerciseIdx === 0}
+              disabled={activeDay.warmup ? showingWarmup : exerciseIdx === 0}
             >
               ← Prev
             </button>
 
             <div className="breadcrumb-steps" role="tablist">
+              {activeDay.warmup && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={showingWarmup}
+                  className={`step-chip warmup-chip ${
+                    showingWarmup ? 'active' : isWarmupDoneToday ? 'done' : ''
+                  }`}
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setInWarmup(true);
+                  }}
+                  title={activeDay.warmup.title}
+                >
+                  {isWarmupDoneToday && !showingWarmup ? (
+                    <span className="step-check">✓</span>
+                  ) : (
+                    <span className="step-dot" />
+                  )}
+                  <span>Warm-Up</span>
+                </button>
+              )}
+
               {activeDayExercises.map((ex, idx) => {
                 const isDone = completedTodayIds.has(ex.id);
-                const isCurrent = idx === exerciseIdx;
+                const isCurrent = !showingWarmup && idx === exerciseIdx;
                 return (
                   <button
                     key={ex.id}
@@ -1542,101 +1747,240 @@ export function App() {
               type="button"
               className="nav-step-btn"
               onClick={() => stepExercise(1)}
-              disabled={exerciseIdx >= activeDayExercises.length - 1}
+              disabled={!showingWarmup && exerciseIdx >= activeDayExercises.length - 1}
             >
               Next →
             </button>
           </nav>
 
-          {/* Main Focused Workout Card */}
+          {/* Main Focused Workout / Warm-Up Card */}
           <main className="workout-focus-stage">
-            <section className="workout-card">
-              {/* Header: Highlighted Current Day + Big Workout Name + Turn/Rest Card */}
-              <div className="workout-header">
-                <div className="workout-header-left">
-                  <div className="day-kicker">
-                    <span>
-                      DAY {activeDay.dayNumber}: {activeDay.shortTitle.toUpperCase()} · WORKOUT{' '}
-                      {exerciseIdx + 1} OF {activeDayExercises.length}
-                    </span>
-                    {activeDay6Entry && (
-                      <span
-                        className={
-                          activeDay6Entry.origin === 'missed'
-                            ? 'badge-catchup'
-                            : 'badge-optional'
-                        }
-                      >
-                        {activeDay6Entry.origin === 'missed'
-                          ? `Catch-Up · Missed Day ${activeDay6Entry.sourceDayNumber}`
-                          : 'Optional Bonus'}
+            {showingWarmup && activeDay.warmup ? (
+              <section className="workout-card" aria-label="Pre-Workout Warm-Up">
+                <div className="workout-header">
+                  <div className="workout-header-left">
+                    <div className="day-kicker">
+                      <span>
+                        DAY {activeDay.dayNumber}: {activeDay.shortTitle.toUpperCase()} · PRE-WORKOUT WARM-UP
                       </span>
-                    )}
-                    {activeExerciseDoneToday && (
-                      <span className="badge-done-today">Done Today ✓</span>
-                    )}
+                      {isWarmupDoneToday && <span className="badge-done-today">Warmed Up ✓</span>}
+                    </div>
+
+                    <h1 className="workout-title">{activeDay.warmup.title}</h1>
+
+                    <div className="workout-specs">
+                      <span className="spec-pill highlight">
+                        ~{activeDay.warmup.durationMinutes} min Prep
+                      </span>
+                      <span className="spec-pill">{activeDay.warmup.focus}</span>
+                      <span className="spec-pill">Before Workout 1: {activeDayExercises[0]?.name}</span>
+                    </div>
                   </div>
 
-                  <h1 className="workout-title">{activeExercise.name}</h1>
-
-                  <div className="workout-specs">
-                    <span className="spec-pill highlight">
-                      Set {currentSet} of {activeExercise.setsCount}
-                    </span>
-                    <span className="spec-pill">{activeExercise.repsLabel}</span>
-                    <span className="spec-pill">
-                      {lastLoggedWeight
-                        ? `Last: ${lastLoggedWeight}`
-                        : activeExercise.suggestedWeight}
-                    </span>
-                    <span className="spec-pill">{equipTagText}</span>
-                    <span className="spec-pill">~{activeExerciseCalories} kcal</span>
+                  <div className="turn-card" aria-live="polite">
+                    <div className="turn-top">
+                      <span className="turn-mode">Warm-Up Countdown</span>
+                      <span className={`turn-timer ${timerRunning ? 'resting' : ''}`}>
+                        {formatTimer(warmupLeft)}
+                      </span>
+                    </div>
+                    <div className="turn-note-row">
+                      <span className="turn-note">Tap checklist items as you go</span>
+                      <div className="rest-tweak-group">
+                        <button
+                          type="button"
+                          className="tweak-btn"
+                          onClick={() => handleAdjustWarmup(-30)}
+                        >
+                          -30s
+                        </button>
+                        <button
+                          type="button"
+                          className="tweak-btn"
+                          onClick={() => handleAdjustWarmup(30)}
+                        >
+                          +30s
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Unified Together Turn Rotation & Rest Timer Card */}
-                <div className="turn-card" aria-live="polite">
-                  <div className="turn-top">
-                    <span className="turn-mode">
-                      {timerPhase === 'rest'
-                        ? 'Rest Countdown'
-                        : timerRunning
-                          ? 'Set Elapsed'
-                          : sessionMode === 'together'
-                            ? 'Together Mode'
-                            : `${activeProfile.name} · Solo`}
-                    </span>
-                    <span
-                      className={`turn-timer ${
-                        timerPhase === 'rest' && timerRunning ? 'resting' : ''
-                      }`}
-                    >
-                      {timerPhase === 'rest' ? formatTimer(restLeft) : formatTimer(workElapsed)}
-                    </span>
+                <ExerciseVideoGuide
+                  exerciseId={activeDay.warmup.id}
+                  exerciseName={activeDay.warmup.title}
+                  cue={activeDay.warmup.focus}
+                  targetMuscles={[]}
+                  videos={[
+                    {
+                      id: activeDay.warmup.youtubeVideoId,
+                      label: activeDay.warmup.videoLabel,
+                    },
+                  ]}
+                  setsCount={1}
+                  currentSet={1}
+                  exerciseDone={isWarmupDoneToday}
+                  spotifyPlaying={spotifyPlaying}
+                  warmupSteps={activeDay.warmup.steps}
+                  warmupCheckedSteps={warmupCheckedSteps}
+                  onToggleWarmupStep={(stepIdx) =>
+                    setWarmupCheckedSteps((prev) => {
+                      const next = [...prev];
+                      next[stepIdx] = !next[stepIdx];
+                      return next;
+                    })
+                  }
+                />
+
+                <div className="action-row three-btns">
+                  <button
+                    type="button"
+                    className="action-btn btn-start"
+                    data-tv-autofocus="true"
+                    onClick={() => setTimerRunning((r) => !r)}
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      {timerRunning ? (
+                        <>
+                          <rect x="6" y="4" width="4" height="16" rx="1" />
+                          <rect x="14" y="4" width="4" height="16" rx="1" />
+                        </>
+                      ) : (
+                        <polygon points="6 4 20 12 6 20 6 4" />
+                      )}
+                    </svg>
+                    <span>{timerRunning ? 'Pause Warm-Up' : 'Start Warm-Up Timer'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="action-btn btn-complete"
+                    onClick={() => finishWarmupAndStartWorkout(true)}
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Warm-Up Done · Start Workout 1 →</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="action-btn btn-pause"
+                    onClick={() => finishWarmupAndStartWorkout(false)}
+                  >
+                    <span>Skip Warm-Up →</span>
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section className="workout-card">
+                {/* Header: Highlighted Current Day + Big Workout Name + Turn/Rest Card */}
+                <div className="workout-header">
+                  <div className="workout-header-left">
+                    <div className="day-kicker">
+                      <span>
+                        DAY {activeDay.dayNumber}: {activeDay.shortTitle.toUpperCase()} · WORKOUT{' '}
+                        {exerciseIdx + 1} OF {activeDayExercises.length}
+                      </span>
+                      {activeDay6Entry && (
+                        <span
+                          className={
+                            activeDay6Entry.origin === 'missed'
+                              ? 'badge-catchup'
+                              : 'badge-optional'
+                          }
+                        >
+                          {activeDay6Entry.origin === 'missed'
+                            ? `Catch-Up · Missed Day ${activeDay6Entry.sourceDayNumber}`
+                            : 'Optional Bonus'}
+                        </span>
+                      )}
+                      {activeExerciseDoneToday && (
+                        <span className="badge-done-today">Done Today ✓</span>
+                      )}
+                    </div>
+
+                    <h1 className="workout-title">{activeExercise.name}</h1>
+
+                    <div className="workout-specs">
+                      <span className="spec-pill highlight">
+                        Set {currentSet} of {activeExercise.setsCount}
+                      </span>
+                      <span className="spec-pill">{activeExercise.repsLabel}</span>
+                      <span className="spec-pill">
+                        {lastLoggedWeight
+                          ? `Last: ${lastLoggedWeight}`
+                          : activeExercise.suggestedWeight}
+                      </span>
+                      <span className="spec-pill">{equipTagText}</span>
+                      <span className="spec-pill">~{activeExerciseCalories} kcal</span>
+                    </div>
                   </div>
 
-                  {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
-                    <>
-                      <div className="turn-who">
-                        <button
-                          type="button"
-                          className={`turn-badge ${activeTurnPartner === 'A' ? 'active-me' : ''}`}
-                          onClick={() => setActiveTurnPartner('A')}
-                        >
-                          {partnerAProfile.name} ·{' '}
-                          {activeTurnPartner === 'A' ? 'Active' : 'Next'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`turn-badge ${activeTurnPartner === 'B' ? 'active-wife' : ''}`}
-                          onClick={() => setActiveTurnPartner('B')}
-                        >
-                          {partnerBProfile.name} ·{' '}
-                          {activeTurnPartner === 'B' ? 'Active' : 'Next'}
-                        </button>
-                      </div>
+                  {/* Unified Together Turn Rotation & Rest Timer Card */}
+                  <div className="turn-card" aria-live="polite">
+                    <div className="turn-top">
+                      <span className="turn-mode">
+                        {timerPhase === 'rest'
+                          ? 'Rest Countdown'
+                          : timerRunning
+                            ? 'Set Elapsed'
+                            : sessionMode === 'together'
+                              ? 'Together Mode'
+                              : `${activeProfile.name} · Solo`}
+                      </span>
+                      <span
+                        className={`turn-timer ${
+                          timerPhase === 'rest' && timerRunning ? 'resting' : ''
+                        }`}
+                      >
+                        {timerPhase === 'rest' ? formatTimer(restLeft) : formatTimer(workElapsed)}
+                      </span>
+                    </div>
+
+                    {sessionMode === 'together' && partnerBProfile.id !== partnerAProfile.id ? (
+                      <>
+                        <div className="turn-who">
+                          <button
+                            type="button"
+                            className={`turn-badge ${activeTurnPartner === 'A' ? 'active-me' : ''}`}
+                            onClick={() => setActiveTurnPartner('A')}
+                          >
+                            {partnerAProfile.name} ·{' '}
+                            {activeTurnPartner === 'A' ? 'Active' : 'Next'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`turn-badge ${activeTurnPartner === 'B' ? 'active-wife' : ''}`}
+                            onClick={() => setActiveTurnPartner('B')}
+                          >
+                            {partnerBProfile.name} ·{' '}
+                            {activeTurnPartner === 'B' ? 'Active' : 'Next'}
+                          </button>
+                        </div>
+                        <div className="turn-note-row">
+                          <span className="turn-note">Rotate turns during rest timer</span>
+                          <div className="rest-tweak-group">
+                            <button
+                              type="button"
+                              className="tweak-btn"
+                              onClick={() => handleAdjustRest(-15)}
+                            >
+                              -15s
+                            </button>
+                            <button
+                              type="button"
+                              className="tweak-btn"
+                              onClick={() => handleAdjustRest(15)}
+                            >
+                              +15s
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
                       <div className="turn-note-row">
-                        <span className="turn-note">Rotate turns during rest timer</span>
+                        <span className="turn-note">Rest target: {formatTimer(restDuration)}</span>
                         <div className="rest-tweak-group">
                           <button
                             type="button"
@@ -1654,121 +1998,103 @@ export function App() {
                           </button>
                         </div>
                       </div>
-                    </>
-                  ) : (
-                    <div className="turn-note-row">
-                      <span className="turn-note">Rest target: {formatTimer(restDuration)}</span>
-                      <div className="rest-tweak-group">
-                        <button
-                          type="button"
-                          className="tweak-btn"
-                          onClick={() => handleAdjustRest(-15)}
-                        >
-                          -15s
-                        </button>
-                        <button
-                          type="button"
-                          className="tweak-btn"
-                          onClick={() => handleAdjustRest(15)}
-                        >
-                          +15s
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {/* Video + Muscle Map */}
-              <ExerciseVideoGuide
-                exerciseName={activeExercise.name}
-                cue={activeExercise.cues[0]}
-                targetMuscles={activeExercise.targetMuscles}
-                videoId={activeExercise.youtubeFormVideoId}
-                setsCount={activeExercise.setsCount}
-                currentSet={currentSet}
-                exerciseDone={activeExerciseDoneToday}
-              />
+                {/* Video + Muscle Map */}
+                <ExerciseVideoGuide
+                  exerciseId={activeExercise.id}
+                  exerciseName={activeExercise.name}
+                  cue={activeExercise.cues[0]}
+                  targetMuscles={activeExercise.targetMuscles}
+                  videos={activeExerciseVideos}
+                  setsCount={activeExercise.setsCount}
+                  currentSet={currentSet}
+                  exerciseDone={activeExerciseDoneToday}
+                  spotifyPlaying={spotifyPlaying}
+                />
 
-              {/* Giant Color-Coded Action Buttons (15-ft TV Readability) */}
-              <div
-                className={`action-row ${
-                  currentSet < activeExercise.setsCount ? 'five-btns' : 'four-btns'
-                }`}
-              >
-                <button
-                  type="button"
-                  className="action-btn btn-start"
-                  data-tv-autofocus="true"
-                  onClick={handleStartOrNextSet}
+                {/* Giant Color-Coded Action Buttons (15-ft TV Readability) */}
+                <div
+                  className={`action-row ${
+                    currentSet < activeExercise.setsCount ? 'five-btns' : 'four-btns'
+                  }`}
                 >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="6 4 20 12 6 20 6 4" />
-                  </svg>
-                  <span>
-                    {timerPhase === 'rest'
-                      ? `Start Set ${Math.min(currentSet + 1, activeExercise.setsCount)}`
-                      : timerRunning
-                        ? `Set ${currentSet} Active`
-                        : workElapsed > 0
-                          ? `Resume Set ${currentSet}`
-                          : `Start Set ${currentSet}`}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="action-btn btn-complete"
-                  onClick={handleCompleteSetOrWorkout}
-                >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>
-                    {currentSet >= activeExercise.setsCount
-                      ? 'Finish Workout & Log'
-                      : `Complete Set ${currentSet}`}
-                  </span>
-                </button>
-
-                {currentSet < activeExercise.setsCount && (
                   <button
                     type="button"
-                    className="action-btn btn-finish-now"
-                    onClick={handleFinishWholeWorkoutNow}
+                    className="action-btn btn-start"
+                    data-tv-autofocus="true"
+                    onClick={handleStartOrNextSet}
                   >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                      <polyline points="22 4 12 14.01 9 11.01" />
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="6 4 20 12 6 20 6 4" />
                     </svg>
-                    <span>End Workout ✓</span>
+                    <span>
+                      {timerPhase === 'rest'
+                        ? `Start Set ${Math.min(currentSet + 1, activeExercise.setsCount)}`
+                        : timerRunning
+                          ? `Set ${currentSet} Active`
+                          : workElapsed > 0
+                            ? `Resume Set ${currentSet}`
+                            : `Start Set ${currentSet}`}
+                    </span>
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  className="action-btn btn-pause"
-                  onClick={handlePauseOrResume}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="6" y="4" width="4" height="16" rx="1" />
-                    <rect x="14" y="4" width="4" height="16" rx="1" />
-                  </svg>
-                  <span>{timerRunning ? 'Pause' : 'Rest Timer'}</span>
-                </button>
+                  <button
+                    type="button"
+                    className="action-btn btn-complete"
+                    onClick={handleCompleteSetOrWorkout}
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>
+                      {currentSet >= activeExercise.setsCount
+                        ? 'Finish Workout & Log'
+                        : `Complete Set ${currentSet}`}
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className="action-btn btn-stop"
-                  onClick={handleStopAndReset}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="5" y="5" width="14" height="14" rx="2" />
-                  </svg>
-                  <span>Stop</span>
-                </button>
-              </div>
-            </section>
+                  {currentSet < activeExercise.setsCount && (
+                    <button
+                      type="button"
+                      className="action-btn btn-finish-now"
+                      onClick={handleFinishWholeWorkoutNow}
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                        <polyline points="22 4 12 14.01 9 11.01" />
+                      </svg>
+                      <span>End Workout ✓</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="action-btn btn-pause"
+                    onClick={handlePauseOrResume}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
+                    <span>{timerRunning ? 'Pause' : 'Rest Timer'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="action-btn btn-stop"
+                    onClick={handleStopAndReset}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="5" y="5" width="14" height="14" rx="2" />
+                    </svg>
+                    <span>Stop</span>
+                  </button>
+                </div>
+              </section>
+            )}
           </main>
         </div>
       )}
@@ -1776,10 +2102,14 @@ export function App() {
       {/* Floating Bottom-Right Minimizable Music Corner (visible on Home & Workout) */}
       {screen !== 'landing' && (
         <MediaHub
+          householdId={householdId}
           activeApp={activeMediaApp}
           onSelectApp={setActiveMediaApp}
           mediaConfig={mediaConfig}
           onUpdateMediaConfig={(updater) => setMediaConfig((prev) => updater(prev))}
+          spotifyBackendStatus={spotifyBackendStatus}
+          onSpotifyBackendStatusChange={setSpotifyBackendStatus}
+          onSpotifyPlayingChange={setSpotifyPlaying}
           minimized={musicMinimized}
           onSetMinimized={setMusicMinimized}
         />

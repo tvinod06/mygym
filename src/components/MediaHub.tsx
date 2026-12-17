@@ -3,6 +3,8 @@ import { MEDIA_PRESETS } from '../data/program';
 import type { MediaConfigState, SavedMediaPlaylist, SpotifyAccountState } from '../lib/cloudSync';
 import {
   clearSpotifySessionSecrets,
+  disconnectSpotifySession,
+  fetchSpotifyBackendStatus,
   fetchSpotifyUserAndPlaylists,
   getCurrentlyPlayingTrack,
   getLoopbackOriginUrl,
@@ -15,6 +17,7 @@ import {
   sendSpotifyPlaybackCommand,
   SpotifyApiError,
   startSpotifyPKCELogin,
+  type SpotifyBackendStatus,
   type SpotifyDevice,
 } from '../lib/spotifyAuth';
 import {
@@ -30,17 +33,25 @@ import { parseCustomMediaUrl } from '../lib/workoutEngine';
 import type { MediaAppKey } from '../types/gym';
 
 interface MediaHubProps {
+  householdId: string;
   activeApp: MediaAppKey;
   onSelectApp: (app: MediaAppKey) => void;
   mediaConfig: MediaConfigState;
   onUpdateMediaConfig: (updater: (prev: MediaConfigState) => MediaConfigState) => void;
+  spotifyBackendStatus: SpotifyBackendStatus | null;
+  onSpotifyBackendStatusChange: (next: SpotifyBackendStatus | null) => void;
+  onSpotifyPlayingChange: (playing: boolean) => void;
   minimized: boolean;
   onSetMinimized: (minimized: boolean) => void;
 }
 
 export function MediaHub({
+  householdId,
   mediaConfig,
   onUpdateMediaConfig,
+  spotifyBackendStatus,
+  onSpotifyBackendStatusChange,
+  onSpotifyPlayingChange,
   minimized,
   onSetMinimized,
 }: MediaHubProps) {
@@ -53,6 +64,7 @@ export function MediaHub({
   const [devices, setDevices] = useState<SpotifyDevice[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [nowPlaying, setNowPlaying] = useState<string | null>(null);
+  const [remotePlaying, setRemotePlaying] = useState(false);
   const [volumePct, setVolumePct] = useState(85);
 
   const [sdkDeviceId, setSdkDeviceId] = useState<string | null>(() => getActiveSdkDeviceId());
@@ -71,8 +83,11 @@ export function MediaHub({
 
   const appPreset = MEDIA_PRESETS.spotify;
   const spotifyAccount: SpotifyAccountState | undefined = mediaConfig.spotify;
-  const sessionLinked = hasSpotifySession();
-  const hasStreaming = hasSpotifyStreamingScope(spotifyAccount);
+  const backendClientSaved = Boolean(spotifyBackendStatus?.hasClientId);
+  const sessionLinked = Boolean(hasSpotifySession() || spotifyBackendStatus?.linked);
+  const hasStreaming = Boolean(
+    hasSpotifyStreamingScope(spotifyAccount) || spotifyBackendStatus?.hasStreamingScope,
+  );
   const premiumWebReady = Boolean(sessionLinked && hasStreaming);
   const onDisallowedLocalhost = isUsingDisallowedLocalhost();
   const redirectUri = getSpotifyRedirectUri();
@@ -108,6 +123,7 @@ export function MediaHub({
 
     let cancelled = false;
     void initializeSpotifyWebPlayer({
+      householdId,
       onReady: (devId) => {
         if (cancelled) return;
         setSdkDeviceId(devId);
@@ -117,6 +133,7 @@ export function MediaHub({
       onStateChanged: (st) => {
         if (cancelled) return;
         setSdkTrack(st);
+        setRemotePlaying(st.isPlaying);
         setNowPlaying(`${st.trackTitle} · ${st.artistName}`);
       },
       onError: (kind, msg) => {
@@ -135,7 +152,7 @@ export function MediaHub({
     return () => {
       cancelled = true;
     };
-  }, [premiumWebReady]);
+  }, [householdId, premiumWebReady]);
 
   // Mount interactive Spotify Embed IFrame API controller cleanly inside an unmanaged child
   useEffect(() => {
@@ -167,6 +184,13 @@ export function MediaHub({
             controller.destroy();
             return;
           }
+          controller.addListener?.('playback_update', (evt) => {
+            if (!mounted) return;
+            const paused = evt?.data?.isPaused;
+            if (typeof paused === 'boolean') {
+              setEmbedPlaying(!paused);
+            }
+          });
           embedControllerRef.current = controller;
         },
       );
@@ -262,16 +286,19 @@ export function MediaHub({
     const cid = clientIdDraft.trim();
     setClientIdDraft('');
     try {
-      await startSpotifyPKCELogin(cid);
+      await startSpotifyPKCELogin(cid || undefined, householdId);
     } catch (err) {
       handleSpotifyError(err);
     }
   };
 
-  const handleDisconnectSpotify = () => {
-    clearSpotifySessionSecrets();
+  const handleDisconnectSpotify = async (clearClientId = false) => {
+    const nextStatus = await disconnectSpotifySession(householdId, clearClientId);
+    onSpotifyBackendStatusChange(nextStatus);
     teardownSpotifyWebPlayer();
     setSdkDeviceId(null);
+    setRemotePlaying(false);
+    setEmbedPlaying(false);
     setSdkTrack({
       isPlaying: false,
       trackTitle: '',
@@ -285,7 +312,11 @@ export function MediaHub({
     }));
     setDevices([]);
     setNowPlaying(null);
-    setSpotifyStatus('Spotify signed out and session tokens wiped.');
+    setSpotifyStatus(
+      clearClientId
+        ? 'Signed out and removed saved Spotify App ID.'
+        : 'Spotify signed out (App Client ID kept saved in backend for quick TV sign-in).',
+    );
   };
 
   const handleSyncSpotifyPlaylists = async () => {
@@ -298,8 +329,10 @@ export function MediaHub({
       return;
     }
     try {
-      const info = await fetchSpotifyUserAndPlaylists(spotifyAccount);
+      const info = await fetchSpotifyUserAndPlaylists(spotifyAccount, householdId);
       onUpdateMediaConfig((prev) => ({ ...prev, spotify: info.updatedAccount }));
+      const nextStatus = await fetchSpotifyBackendStatus(householdId);
+      onSpotifyBackendStatusChange(nextStatus);
       setSpotifyStatus(`Synced ${info.playlists.length} playlists for ${info.displayName}.`);
     } catch (err) {
       handleSpotifyError(err);
@@ -309,7 +342,7 @@ export function MediaHub({
   const handleLoadDevicesAndTrack = async () => {
     if (!spotifyAccount || !sessionLinked) return;
     try {
-      const devCall = await getSpotifyDevices(spotifyAccount);
+      const devCall = await getSpotifyDevices(spotifyAccount, householdId);
       setDevices(devCall.devices);
       const preferred =
         devCall.devices.find((d) => d.id === sdkDeviceId) ??
@@ -317,8 +350,9 @@ export function MediaHub({
         devCall.devices[0];
       if (preferred?.id) setSelectedDeviceId(preferred.id);
 
-      const curCall = await getCurrentlyPlayingTrack(devCall.updatedAccount);
+      const curCall = await getCurrentlyPlayingTrack(devCall.updatedAccount, householdId);
       onUpdateMediaConfig((prev) => ({ ...prev, spotify: curCall.updatedAccount }));
+      setRemotePlaying(curCall.isPlaying);
       if (curCall.trackLabel) setNowPlaying(curCall.trackLabel);
       setSpotifyStatus(
         devCall.devices.length > 0
@@ -341,7 +375,9 @@ export function MediaHub({
       const res = await sendSpotifyPlaybackCommand(spotifyAccount, 'play', {
         contextUri: contextUri || effectiveUri,
         deviceId: targetDevice,
+        householdId,
       });
+      setRemotePlaying(true);
       onUpdateMediaConfig((prev) => ({ ...prev, spotify: res.updatedAccount }));
       setSpotifyStatus(res.message);
     } catch (err) {
@@ -403,6 +439,7 @@ export function MediaHub({
     if (sessionLinked && spotifyAccount) {
       void sendSpotifyPlaybackCommand(spotifyAccount, 'previous', {
         deviceId: selectedDeviceId || sdkDeviceId || undefined,
+        householdId,
       }).catch(handleSpotifyError);
       return;
     }
@@ -418,6 +455,7 @@ export function MediaHub({
     if (sessionLinked && spotifyAccount) {
       void sendSpotifyPlaybackCommand(spotifyAccount, 'next', {
         deviceId: selectedDeviceId || sdkDeviceId || undefined,
+        householdId,
       }).catch(handleSpotifyError);
       return;
     }
@@ -432,7 +470,15 @@ export function MediaHub({
     }
   };
 
-  const activeIsPlaying = premiumWebReady ? sdkTrack.isPlaying : embedPlaying;
+  const activeIsPlaying = premiumWebReady
+    ? sdkTrack.hasTrackLoaded
+      ? sdkTrack.isPlaying
+      : remotePlaying
+    : embedPlaying;
+
+  useEffect(() => {
+    onSpotifyPlayingChange(activeIsPlaying);
+  }, [activeIsPlaying, onSpotifyPlayingChange]);
   const dockTitle =
     (sdkTrack.hasTrackLoaded && sdkTrack.trackTitle) || nowPlaying || effectiveTitle;
   const dockSub =
@@ -489,7 +535,7 @@ export function MediaHub({
             <button
               type="button"
               className="nav-step-btn active-pill"
-              onClick={() => void startSpotifyPKCELogin()}
+              onClick={() => void startSpotifyPKCELogin(undefined, householdId)}
             >
               Enable Full Spotify Premium Audio
             </button>
@@ -499,17 +545,27 @@ export function MediaHub({
         {showSpotifySetup && (
           <form className="spotify-connect-box" onSubmit={handleConnectSpotify}>
             <span className="partner-sub">
-              <strong>Spotify App Connect:</strong> Tokens stay private in this browser session (never saved to shared TV state). Add this Redirect URI in{' '}
-              <a
-                href="https://developer.spotify.com/dashboard"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: 'var(--btn-blue)' }}
-              >
-                Spotify Dashboard
-              </a>
-              :
+              <strong>Spotify Cloud Sync:</strong>{' '}
+              {backendClientSaved
+                ? 'App Client ID & Spotify session are persisted in backend so TV browsers stay logged in automatically.'
+                : 'Enter your Spotify App Client ID once; tokens stay private in backend Durable Object SQLite (never exposed on TV UI). Add this Redirect URI in '}
+              {!backendClientSaved && (
+                <>
+                  <a
+                    href="https://developer.spotify.com/dashboard"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: 'var(--btn-blue)' }}
+                  >
+                    Spotify Dashboard
+                  </a>
+                  :
+                </>
+              )}
             </span>
+            {backendClientSaved && (
+              <span className="spotify-tier-badge">Client ID Saved in Cloud ✓</span>
+            )}
             <code className="spotify-redirect-code">{redirectUri}</code>
 
             {onDisallowedLocalhost && (
@@ -529,37 +585,54 @@ export function MediaHub({
                 autoComplete="off"
                 value={clientIdDraft}
                 onChange={(e) => setClientIdDraft(e.target.value)}
-                placeholder="Enter Spotify Client ID (masked)"
+                placeholder={
+                  backendClientSaved
+                    ? 'Client ID saved (enter only to change)'
+                    : 'Enter Spotify Client ID (saved privately)'
+                }
                 aria-label="Spotify Client ID"
               />
-              <button type="submit" className="nav-step-btn">
-                Sign In
+              <button type="submit" className="nav-step-btn active-pill">
+                {sessionLinked ? 'Re-Auth' : backendClientSaved ? 'Sign In' : 'Save & Sign In'}
               </button>
             </div>
 
-            {sessionLinked && (
+            {(sessionLinked || backendClientSaved) && (
               <div className="media-actions-row">
-                <button
-                  type="button"
-                  className="nav-step-btn"
-                  onClick={() => void handleSyncSpotifyPlaylists()}
-                >
-                  Refresh Playlists
-                </button>
-                <button
-                  type="button"
-                  className="nav-step-btn"
-                  onClick={() => void handleLoadDevicesAndTrack()}
-                >
-                  Devices
-                </button>
-                <button
-                  type="button"
-                  className="nav-step-btn"
-                  onClick={handleDisconnectSpotify}
-                >
-                  Sign Out
-                </button>
+                {sessionLinked && (
+                  <>
+                    <button
+                      type="button"
+                      className="nav-step-btn"
+                      onClick={() => void handleSyncSpotifyPlaylists()}
+                    >
+                      Refresh Playlists
+                    </button>
+                    <button
+                      type="button"
+                      className="nav-step-btn"
+                      onClick={() => void handleLoadDevicesAndTrack()}
+                    >
+                      Devices
+                    </button>
+                    <button
+                      type="button"
+                      className="nav-step-btn"
+                      onClick={() => void handleDisconnectSpotify(false)}
+                    >
+                      Sign Out
+                    </button>
+                  </>
+                )}
+                {backendClientSaved && (
+                  <button
+                    type="button"
+                    className="nav-step-btn"
+                    onClick={() => void handleDisconnectSpotify(true)}
+                  >
+                    Reset App ID
+                  </button>
+                )}
               </div>
             )}
           </form>

@@ -55,6 +55,22 @@ export interface PartnerAssignment {
   youtubeVideoId: string;
 }
 
+export interface ExerciseVideoClip {
+  id: string;
+  label: string;
+}
+
+export interface WarmupRoutine {
+  id: string;
+  title: string;
+  durationMinutes: number;
+  durationSeconds: number;
+  focus: string;
+  steps: string[];
+  youtubeVideoId: string;
+  videoLabel: string;
+}
+
 export interface ExerciseItem {
   id: string;
   name: string;
@@ -73,6 +89,7 @@ export interface ExerciseItem {
   photoAlt: string;
   cues: string[];
   youtubeFormVideoId: string;
+  videoGuides?: ExerciseVideoClip[];
   partnerA: PartnerAssignment;
   partnerB: PartnerAssignment;
 }
@@ -86,6 +103,7 @@ export interface WorkoutDay {
   goalNote: string;
   equipSummary: string;
   estimatedMinutes: number;
+  warmup?: WarmupRoutine;
   exercises: ExerciseItem[];
 }
 

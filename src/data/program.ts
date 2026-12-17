@@ -80,6 +80,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Full upper push + triceps & decline ab work with plate split for US Weight 105 lb set',
     equipSummary: 'YOLEO Bench/Barbell · Dumbbells · Treadmill',
     estimatedMinutes: 55,
+    warmup: {
+      id: 'w1-upper-push',
+      title: 'Upper Push & Shoulder Warm-Up',
+      durationMinutes: 4,
+      durationSeconds: 240,
+      focus: 'Scapular stability, rotator cuff & chest prep',
+      steps: [
+        '60s brisk treadmill walk or arm swings to raise core temperature',
+        '15 slow shoulder pass-throughs & big forward/backward arm circles',
+        '12 scapular push-ups against bench + 10 light bent-over DB Y-T raises',
+        '10 warm-up empty-barbell chest presses before loading plates',
+      ],
+      youtubeVideoId: '3ps2mO4BIT8',
+      videoLabel: '5-Min Upper Body & Shoulder Warm-Up',
+    },
     exercises: [
       {
         id: 'd1-bench-press',
@@ -102,6 +117,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Lower bar cleanly to mid-chest with elbows at 45 degrees.',
         ],
         youtubeFormVideoId: 'SCVCLChPQFY',
+        videoGuides: [
+          { id: 'SCVCLChPQFY', label: '1. Barbell Bench Press' },
+          { id: '2c-vhDAoRUQ', label: '2. DB Chest Press Alt' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Bench Press',
           equipment: ['barbell', 'bench'],
@@ -148,6 +167,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Superset straight into Dumbbell Lateral Raises: keep soft elbows and lift to shoulder height for wide side delts.',
         ],
         youtubeFormVideoId: '5yWaNOvgFCM',
+        videoGuides: [
+          { id: '5yWaNOvgFCM', label: '1. Overhead Press' },
+          { id: 'k5wEfxP0ubY', label: '2. DB Lateral Raise' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Overhead Press',
           equipment: ['barbell'],
@@ -194,6 +217,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Control the stretch behind your forehead or head before extending.',
         ],
         youtubeFormVideoId: 'pqWFUww6sNk',
+        videoGuides: [
+          { id: 'pqWFUww6sNk', label: '1. Barbell Skull Crushers' },
+          { id: 'EskVzOjgDlA', label: '2. Overhead DB Extension' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Skull Crushers (Bench)',
           equipment: ['barbell', 'bench'],
@@ -239,7 +266,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Lock ankles under the YOLEO decline rollers; curl ribs toward hips.',
           'Rotate from the ribcage during Russian twists without rounding lower back.',
         ],
-        youtubeFormVideoId: 'VIZX2Ru9qU8',
+        youtubeFormVideoId: 'gFnEw7cIgto',
+        videoGuides: [
+          { id: 'gFnEw7cIgto', label: '1. Decline Bench Sit-Up' },
+          { id: '9V9csctSKj0', label: '2. DB Russian Twist' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Decline Sit-Up & Twist',
           equipment: ['bench'],
@@ -250,7 +281,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight (+5 lb optional)',
           met: 4.5,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'VIZX2Ru9qU8',
+          youtubeVideoId: 'gFnEw7cIgto',
         },
         partnerB: {
           exerciseName: 'Mat Russian Twist w/ Dumbbell',
@@ -285,7 +316,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Set YOLEO bench to 30° incline; keep a soft 15° elbow bend on flies.',
           'Partner walks briskly at 8–10% treadmill incline without holding rails.',
         ],
-        youtubeFormVideoId: 'eozdVDA78K0',
+        youtubeFormVideoId: 'idAvu2HvqSQ',
+        videoGuides: [
+          { id: 'idAvu2HvqSQ', label: '1. Incline DB Fly' },
+          { id: 'NAsObfFJXvE', label: '2. Incline Treadmill Walk' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO 30° Incline Dumbbell Fly',
           equipment: ['dumbbells', 'bench'],
@@ -296,7 +331,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10–15 lb/hand (4×5)',
           met: 4.8,
           pattern: 'fly',
-          youtubeVideoId: 'eozdVDA78K0',
+          youtubeVideoId: 'idAvu2HvqSQ',
         },
         partnerB: {
           exerciseName: 'Treadmill 9% Incline Walk',
@@ -321,6 +356,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Uses YOLEO Leg Developer + Barbell Squat + Calves for complete lower-body coverage',
     equipSummary: 'YOLEO Leg Dev/Rack · Dumbbells · Treadmill',
     estimatedMinutes: 55,
+    warmup: {
+      id: 'w2-lower-legs',
+      title: 'Lower Body, Hips & Squat Warm-Up',
+      durationMinutes: 4,
+      durationSeconds: 240,
+      focus: 'Hip mobility, ankle dorsiflexion & knee prep',
+      steps: [
+        '90s brisk treadmill walk (3% incline) to warm quads, calves & ankles',
+        '10 bodyweight deep squats with 2s bottom hip-pry stretch',
+        '8/side alternating reverse lunges + world’s greatest twist stretch',
+        '15 bodyweight glute bridges & 15 quick ankle calf pumps',
+      ],
+      youtubeVideoId: '0SRagpbxhCo',
+      videoLabel: '4-Min Lower Body Warm-Up Before Leg Day',
+    },
     exercises: [
       {
         id: 'd2-squat',
@@ -343,6 +393,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Drive smoothly through mid-foot to stand tall.',
         ],
         youtubeFormVideoId: 'ultWZbUMPL8',
+        videoGuides: [
+          { id: 'ultWZbUMPL8', label: '1. Barbell Back Squat' },
+          { id: 't5tUS0IW4KY', label: '2. DB Goblet Squat Alt' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Back Squat',
           equipment: ['barbell', 'bench'],
@@ -388,7 +442,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Align knees with the YOLEO leg-developer pivot; pause 1s at full extension.',
           'Partner performs controlled dumbbell reverse lunges on mat.',
         ],
-        youtubeFormVideoId: '1DlLe1r0i74',
+        youtubeFormVideoId: 'IYP1cTiyppA',
+        videoGuides: [
+          { id: 'IYP1cTiyppA', label: '1. Bench Leg Ext. Attachment' },
+          { id: 'LsHXi8tU0Zc', label: '2. Seated DB Leg Ext.' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Bench Leg Extension',
           equipment: ['bench'],
@@ -399,7 +457,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '30 lb on Leg Arm (1×20 + 1×10)',
           met: 5,
           pattern: 'lunge',
-          youtubeVideoId: '1DlLe1r0i74',
+          youtubeVideoId: 'IYP1cTiyppA',
         },
         partnerB: {
           exerciseName: 'Dumbbell Reverse Lunges',
@@ -435,6 +493,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Brush weight close along thighs; snap hips forward cleanly.',
         ],
         youtubeFormVideoId: '_Y0ExjMcT6Q',
+        videoGuides: [
+          { id: '_Y0ExjMcT6Q', label: '1. Barbell / DB RDL' },
+          { id: 'bRCjBCtBGIo', label: '2. DB Sumo Squat Alt' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Romanian Deadlift',
           equipment: ['barbell'],
@@ -457,7 +519,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '25–30 lb 1 DB (2×10 + 2×5)',
           met: 5.5,
           pattern: 'squat',
-          youtubeVideoId: 'FZMyLHr00Y4',
+          youtubeVideoId: 'bRCjBCtBGIo',
         },
       },
       {
@@ -481,6 +543,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Squeeze calves hard at the top without bouncing.',
         ],
         youtubeFormVideoId: '2oQqlEVOq-4',
+        videoGuides: [
+          { id: '2oQqlEVOq-4', label: '1. Standing Calf Raise (Gastroc)' },
+          { id: 'fFWpWJy8ybU', label: '2. Seated DB Calf Raise (Soleus)' },
+        ],
         partnerA: {
           exerciseName: 'Standing Barbell Calf Raise',
           equipment: ['barbell'],
@@ -526,7 +592,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Push pace on work bell; recover smoothly during relax timer.',
           'Stay light on mid-foot with quick cadence.',
         ],
-        youtubeFormVideoId: 'u3wKkZjE8QM',
+        youtubeFormVideoId: 'NAsObfFJXvE',
+        videoGuides: [
+          { id: 'NAsObfFJXvE', label: '1. Incline Treadmill Climb' },
+          { id: 'u3wKkZjE8QM', label: '2. DB Thrusters' },
+        ],
         partnerA: {
           exerciseName: 'Treadmill Hill Power Climb',
           equipment: ['treadmill'],
@@ -537,7 +607,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '10% Incline · 3.5 mph',
           met: 8.2,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'NAsObfFJXvE',
         },
         partnerB: {
           exerciseName: 'Dumbbell Thrusters',
@@ -562,6 +632,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Uses YOLEO Preacher Curl Pad + heavy rows, shrugs & carries for full pull coverage',
     equipSummary: 'YOLEO Preacher/Barbell · Dumbbells · Treadmill',
     estimatedMinutes: 55,
+    warmup: {
+      id: 'w3-back-arms',
+      title: 'Upper Back, Thoracic & Arms Warm-Up',
+      durationMinutes: 5,
+      durationSeconds: 300,
+      focus: 'Lats, thoracic spine rotation & elbow/wrist readiness',
+      steps: [
+        '60s brisk treadmill walk with big arm swings to wake up lats & upper back',
+        '8/side cat-cow & thread-the-needle thoracic spine rotations',
+        '15 bent-over bodyweight T-Y-W scapular squeezes (no weights)',
+        '10 light empty-barbell bent-over rows + 10 light wrist/bicep warm-up curls',
+      ],
+      youtubeVideoId: 'tWwmsIY2Vlk',
+      videoLabel: '5-Min Upper Body & Thoracic Mobility Warm-Up',
+    },
     exercises: [
       {
         id: 'd3-bent-row',
@@ -584,6 +669,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Superset with Flat-Bench DB Pullovers: brace core on the YOLEO bench, lower one dumbbell overhead for a deep vertical lat stretch, and pull back over chest.',
         ],
         youtubeFormVideoId: 'lF8CK0aA8YI',
+        videoGuides: [
+          { id: 'lF8CK0aA8YI', label: '1. Bent-Over Barbell Row' },
+          { id: '4lfPlbE7dlg', label: '2. Flat-Bench DB Pullover' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Bent-Over Row',
           equipment: ['barbell'],
@@ -629,7 +718,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Elevate shoulders straight up on shrugs — never roll shoulders.',
           'On rear delt flies, sweep elbows wide without shrugging neck.',
         ],
-        youtubeFormVideoId: 'cJRVVxmytaM',
+        youtubeFormVideoId: 'q4x4syK-eXM',
+        videoGuides: [
+          { id: 'q4x4syK-eXM', label: '1. Barbell Shrugs' },
+          { id: 'JWlfHvU7hiY', label: '2. DB Rear Delt Fly' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Shrugs',
           equipment: ['barbell'],
@@ -640,7 +733,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '65 lb (Bar + 2×20 + 2×10)',
           met: 4.8,
           pattern: 'deadlift',
-          youtubeVideoId: 'cJRVVxmytaM',
+          youtubeVideoId: 'q4x4syK-eXM',
         },
         partnerB: {
           exerciseName: 'Dumbbell Rear Delt Fly',
@@ -675,7 +768,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Slow 3s Preacher Curls on YOLEO pad, then neutral-grip DB hammer curls.',
           'Superset straight into standing DB Hammer Curls (palms facing in) to hit brachialis thickness and forearms.',
         ],
-        youtubeFormVideoId: 'wyU4gwpOO3k',
+        youtubeFormVideoId: '3AIop5r2Ih0',
+        videoGuides: [
+          { id: '3AIop5r2Ih0', label: '1. Barbell Preacher Curl' },
+          { id: 'IZRUu5EYGwc', label: '2. DB Hammer Curl' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Preacher Curl (Barbell)',
           equipment: ['barbell', 'bench'],
@@ -686,7 +783,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '35 lb (Bar + 2×10 + 2×5)',
           met: 4.5,
           pattern: 'curl',
-          youtubeVideoId: 'wyU4gwpOO3k',
+          youtubeVideoId: '3AIop5r2Ih0',
         },
         partnerB: {
           exerciseName: 'Standing Dumbbell Hammer Curl',
@@ -722,6 +819,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Partner holds steady Zone 2 incline stride on treadmill.',
         ],
         youtubeFormVideoId: '5whPRPdrEiY',
+        videoGuides: [
+          { id: '5whPRPdrEiY', label: '1. DB Farmers Carry' },
+          { id: 'tdOH3osEWbI', label: '2. Incline Treadmill Jog' },
+        ],
         partnerA: {
           exerciseName: 'Dumbbell Farmers Carry',
           equipment: ['dumbbells'],
@@ -744,7 +845,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '7% Incline · 3.3 mph',
           met: 6.8,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'tdOH3osEWbI',
         },
       },
     ],
@@ -757,6 +858,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'High-calorie conditioning paired with dedicated core & rotational strength',
     equipSummary: 'Treadmill · YOLEO Bench · Dumbbells · Barbell',
     estimatedMinutes: 45,
+    warmup: {
+      id: 'w4-hiit-core',
+      title: 'Cardio HIIT & Core Activation Warm-Up',
+      durationMinutes: 5,
+      durationSeconds: 300,
+      focus: 'Gradual heart-rate ramp, hip flexors & core bracing',
+      steps: [
+        '2 min progressive treadmill walk-to-jog (1%–3% incline, 2.8 to 4.2 mph)',
+        '10/side front-to-back & side-to-side dynamic leg swings',
+        '30s slow mountain climbers + 30s standing torso rotations',
+        '10 light goblet squats + 20s hollow-body / plank core hold',
+      ],
+      youtubeVideoId: '3qyWpJ34dWw',
+      videoLabel: '5-Min Full Body Dynamic Warm-Up Stretch',
+    },
     exercises: [
       {
         id: 'd4-hiit-sprint',
@@ -778,7 +894,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Drive knees rhythmically during the 45-second push.',
           'Control breathing immediately during the 45-second relax timer.',
         ],
-        youtubeFormVideoId: '9R-3UT1Vd9o',
+        youtubeFormVideoId: 'Wt5xjf3O1Fs',
+        videoGuides: [
+          { id: 'Wt5xjf3O1Fs', label: '1. Incline Treadmill Sprints' },
+          { id: 'u3wKkZjE8QM', label: '2. DB Thrusters' },
+        ],
         partnerA: {
           exerciseName: 'Treadmill 8% Incline Sprint',
           equipment: ['treadmill'],
@@ -789,7 +909,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '8% Incline · Sprint Pace',
           met: 9.5,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'Wt5xjf3O1Fs',
         },
         partnerB: {
           exerciseName: 'Dumbbell Thrusters',
@@ -824,7 +944,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep lower back pressed against bench on leg raises.',
           'Rotate smoothly from torso on oblique twists.',
         ],
-        youtubeFormVideoId: 'VIZX2Ru9qU8',
+        youtubeFormVideoId: 'arDpSlFMBA8',
+        videoGuides: [
+          { id: 'arDpSlFMBA8', label: '1. Decline Bench Leg Raise' },
+          { id: '9V9csctSKj0', label: '2. DB Russian Twist' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Decline Bench Leg Raises',
           equipment: ['bench'],
@@ -835,7 +959,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight',
           met: 4.8,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'VIZX2Ru9qU8',
+          youtubeVideoId: 'arDpSlFMBA8',
         },
         partnerB: {
           exerciseName: 'Dumbbell Russian Twists',
@@ -871,6 +995,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Partner holds strong treadmill power incline stride.',
         ],
         youtubeFormVideoId: 'h7Gx1j4A8fA',
+        videoGuides: [
+          { id: 'h7Gx1j4A8fA', label: '1. YOLEO Bench Step-Ups' },
+          { id: 'DoyRU5001d4', label: '2. Treadmill Run/Sprint' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Bench Dumbbell Step-Ups',
           equipment: ['bench', 'dumbbells'],
@@ -893,7 +1021,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '8% Incline · 3.4 mph',
           met: 7.2,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'DoyRU5001d4',
         },
       },
       {
@@ -917,6 +1045,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Focus on steady rhythmic breathing throughout.',
         ],
         youtubeFormVideoId: '0aP3tgKZcHQ',
+        videoGuides: [
+          { id: '0aP3tgKZcHQ', label: '1. Hang Power Clean' },
+          { id: '-seu3IbP81k', label: '2. Barbell Press / Thruster' },
+          { id: 'tdOH3osEWbI', label: '3. Treadmill Tempo Jog' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Hang Clean & Press',
           equipment: ['barbell'],
@@ -939,7 +1072,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '4% Incline · 4.8–5.5 mph',
           met: 8.5,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'tdOH3osEWbI',
         },
       },
     ],
@@ -952,6 +1085,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Deadlifts, YOLEO Prone Leg Curls, Incline Press & Hip Thrusts complete the 5-day full body cycle',
     equipSummary: 'All Home Equipment',
     estimatedMinutes: 60,
+    warmup: {
+      id: 'w5-posterior',
+      title: 'Posterior Chain, Spine & Glute Warm-Up',
+      durationMinutes: 4,
+      durationSeconds: 240,
+      focus: 'Lower-back bracing, hamstrings & glute activation before deadlifts',
+      steps: [
+        '60s brisk treadmill walk + easy inchworm walkouts to wake up hamstrings',
+        '12 bodyweight hip-hinge good mornings focusing on flat lumbar spine',
+        '15 bodyweight glute bridges + 10/side clamshells / side leg raises',
+        '10 warm-up empty-barbell Romanian deadlifts before loading weight',
+      ],
+      youtubeVideoId: '0SRagpbxhCo',
+      videoLabel: '4-Min Hip, Hamstring & Glute Warm-Up',
+    },
     exercises: [
       {
         id: 'd5-deadlift',
@@ -974,6 +1122,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Push floor away with legs while keeping lats packed.',
         ],
         youtubeFormVideoId: '1ZXobu7JvvE',
+        videoGuides: [
+          { id: '1ZXobu7JvvE', label: '1. Barbell Deadlift' },
+          { id: '_Y0ExjMcT6Q', label: '2. DB / Barbell RDL' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Deadlift',
           equipment: ['barbell'],
@@ -1019,7 +1171,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Lie prone on YOLEO flat bench; hook heels under leg developer roller.',
           'Curl smoothly toward glutes without lifting hips off pad.',
         ],
-        youtubeFormVideoId: 'dZ-ScqoKicw',
+        youtubeFormVideoId: '94OmAFqnmuU',
+        videoGuides: [
+          { id: '94OmAFqnmuU', label: '1. Bench Lying Leg Curl' },
+          { id: 'xSjmKTf4QbA', label: '2. Bench DB Leg Curl' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Prone Bench Leg Curl',
           equipment: ['bench'],
@@ -1030,7 +1186,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20–30 lb (1×20 on Leg Arm)',
           met: 4.8,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'dZ-ScqoKicw',
+          youtubeVideoId: '94OmAFqnmuU',
         },
         partnerB: {
           exerciseName: 'Dumbbell Glute Bridge',
@@ -1066,6 +1222,10 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep core tight and feet planted.',
         ],
         youtubeFormVideoId: '0fCvKpeFwFY',
+        videoGuides: [
+          { id: '0fCvKpeFwFY', label: '1. Incline DB Press' },
+          { id: 'tdOH3osEWbI', label: '2. Treadmill Brisk Jog' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Incline Dumbbell Press',
           equipment: ['dumbbells', 'bench'],
@@ -1088,7 +1248,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '6% Incline · 3.4 mph',
           met: 6.8,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'tdOH3osEWbI',
         },
       },
       {
@@ -1112,6 +1272,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Follow with wide-stance DB Sumo Squats (toes angled out 45°) for inner-thigh adductors and standing/side leg abductions for outer glute medius.',
         ],
         youtubeFormVideoId: '0DFYA-HysRE',
+        videoGuides: [
+          { id: '0DFYA-HysRE', label: '1. Barbell Hip Thrust' },
+          { id: 'bRCjBCtBGIo', label: '2. DB Sumo Squat' },
+          { id: 'UmmBtOG2N_s', label: '3. Side Hip Abduction' },
+        ],
         partnerA: {
           exerciseName: 'Barbell Bench Hip Thrust',
           equipment: ['barbell', 'bench'],
@@ -1134,7 +1299,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '20 lb 1 DB (2×10)',
           met: 5.8,
           pattern: 'squat',
-          youtubeVideoId: 't5tUS0IW4KY',
+          youtubeVideoId: 'bRCjBCtBGIo',
         },
       },
     ],
@@ -1148,6 +1313,21 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
     goalNote: 'Optional 6th day for missed muscle groups, extra fat-loss HIIT, or active recovery',
     equipSummary: 'Optional · All Equipment',
     estimatedMinutes: 35,
+    warmup: {
+      id: 'w6-bonus',
+      title: 'Full-Body Dynamic Recovery & HIIT Prep',
+      durationMinutes: 4,
+      durationSeconds: 240,
+      focus: 'Joint lubrication, shoulder circles & light cardio activation',
+      steps: [
+        '90s light treadmill walk with arm circles and torso twists',
+        '10 bodyweight squat-to-reach + 10 alternating reverse lunges',
+        '10 scapular push-ups + 12 light band/bodyweight lateral raises',
+        '20s brisk high-knee march before starting catch-up or bonus rounds',
+      ],
+      youtubeVideoId: '3qyWpJ34dWw',
+      videoLabel: '5-Min Full Body Dynamic Warm-Up Stretch',
+    },
     exercises: [
       {
         id: 'd6-hiit-ladder',
@@ -1169,7 +1349,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'Keep pace brisk and controlled; swap treadmill & dumbbell stations if desired.',
           'Smooth transitions with zero rushing.',
         ],
-        youtubeFormVideoId: 'u3wKkZjE8QM',
+        youtubeFormVideoId: 'Wt5xjf3O1Fs',
+        videoGuides: [
+          { id: 'Wt5xjf3O1Fs', label: '1. Incline Treadmill Intervals' },
+          { id: 'u3wKkZjE8QM', label: '2. DB Squat-Press Complex' },
+        ],
         partnerA: {
           exerciseName: 'Treadmill 6–10% Incline Intervals',
           equipment: ['treadmill'],
@@ -1180,7 +1364,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: '6–10% Incline · Fast Pace',
           met: 9,
           pattern: 'treadmill',
-          youtubeVideoId: '9R-3UT1Vd9o',
+          youtubeVideoId: 'Wt5xjf3O1Fs',
         },
         partnerB: {
           exerciseName: 'DB Row + Squat + Press Complex',
@@ -1215,7 +1399,12 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           'YOLEO Preacher Curls + skull crushers, then crisp DB lateral raises.',
           'Finish each round with controlled DB Lateral Raises (soft elbows to shoulder height) to cap off side-delt width.',
         ],
-        youtubeFormVideoId: 'k5wEfxP0ubY',
+        youtubeFormVideoId: '3AIop5r2Ih0',
+        videoGuides: [
+          { id: '3AIop5r2Ih0', label: '1. YOLEO Preacher Curl' },
+          { id: 'pqWFUww6sNk', label: '2. Barbell Skull Crusher' },
+          { id: 'k5wEfxP0ubY', label: '3. DB Lateral Raise' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Preacher Curl + Skull Crusher',
           equipment: ['barbell', 'bench'],
@@ -1260,7 +1449,11 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         cues: [
           'Finish strong with controlled decline ab reps and relaxed nasal breathing on treadmill.',
         ],
-        youtubeFormVideoId: 'VIZX2Ru9qU8',
+        youtubeFormVideoId: 'arDpSlFMBA8',
+        videoGuides: [
+          { id: 'arDpSlFMBA8', label: '1. Decline Bench Leg Raise' },
+          { id: 'NAsObfFJXvE', label: '2. Cool-Down Incline Walk' },
+        ],
         partnerA: {
           exerciseName: 'YOLEO Decline Sit-Up & Leg Raise',
           equipment: ['bench'],
@@ -1271,7 +1464,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
           suggestedWeight: 'Bodyweight',
           met: 4.5,
           pattern: 'hip_thrust',
-          youtubeVideoId: 'VIZX2Ru9qU8',
+          youtubeVideoId: 'arDpSlFMBA8',
         },
         partnerB: {
           exerciseName: 'Treadmill 5% Cool-Down Walk',

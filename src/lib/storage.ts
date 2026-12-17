@@ -25,14 +25,18 @@ export function setHouseholdId(id: string): void {
 }
 
 export function createDefaultCheckpoint(): ActiveTrainingCheckpoint {
-  const firstEx = FIVE_DAY_PROGRAM[0].exercises[0];
+  const firstDay = FIVE_DAY_PROGRAM[0];
+  const firstEx = firstDay.exercises[0];
   return {
     sessionChosen: false,
     selectedProgramIndex: 0,
     exerciseIdx: 0,
     currentSet: 1,
-    guideMode: 'photo',
-    timerPhase: 'demo',
+    inWarmup: Boolean(firstDay.warmup),
+    warmupLeft: firstDay.warmup?.durationSeconds ?? 240,
+    completedWarmupDays: [],
+    guideMode: 'video',
+    timerPhase: 'work',
     demoLeft: firstEx.demoSeconds,
     workElapsed: 0,
     restLeft: firstEx.restSeconds,

@@ -45,6 +45,10 @@ export interface SpotifyEmbedController {
   play: () => void;
   pause: () => void;
   destroy: () => void;
+  addListener?: (
+    event: 'playback_update' | 'ready',
+    cb: (payload: { data?: { isPaused?: boolean; isBuffering?: boolean } }) => void,
+  ) => void;
 }
 
 let sdkScriptLoaded = false;
@@ -82,6 +86,7 @@ export function getActiveSdkPlayer(): SpotifyPlayerInstance | null {
 }
 
 export async function initializeSpotifyWebPlayer(callbacks: {
+  householdId: string;
   onReady: (deviceId: string) => void;
   onStateChanged: (state: SpotifySdkTrackState) => void;
   onError: (kind: 'auth' | 'account' | 'playback', message: string) => void;
@@ -98,7 +103,7 @@ export async function initializeSpotifyWebPlayer(callbacks: {
   const player = new window.Spotify.Player({
     name: 'MyGym TV',
     getOAuthToken: (cb) => {
-      void getFreshSpotifyAccessToken()
+      void getFreshSpotifyAccessToken(callbacks.householdId)
         .then((token) => cb(token))
         .catch(() => cb(''));
     },

@@ -12,6 +12,9 @@ export interface ActiveTrainingCheckpoint {
   selectedProgramIndex: number;
   exerciseIdx: number;
   currentSet: number;
+  inWarmup?: boolean;
+  warmupLeft?: number;
+  completedWarmupDays?: string[];
   guideMode: GuideMode;
   timerPhase: TimerPhase;
   demoLeft: number;

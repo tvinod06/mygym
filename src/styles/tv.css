@@ -862,6 +862,11 @@ select:focus-visible {
   gap: 16px;
 }
 
+.workout-header-left {
+  min-width: 0;
+  flex: 1;
+}
+
 .day-kicker {
   display: inline-flex;
   align-items: center;
@@ -1058,11 +1063,46 @@ select:focus-visible {
   background: #111111;
 }
 
+.yt-player-host,
 .video-iframe-wrap iframe {
   width: 100%;
   height: 100%;
   border: 0;
   display: block;
+}
+
+.video-split-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #1e1b18;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.video-split-tab {
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  font-size: 13px;
+  font-weight: 800;
+  color: rgba(255, 253, 243, 0.78);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.video-split-tab:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.video-split-tab.active {
+  background: var(--btn-blue);
+  color: #ffffff;
+  border-color: var(--btn-blue);
 }
 
 .video-bar-strip {
@@ -1084,12 +1124,107 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
+.video-strip-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.video-audio-pill {
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.video-audio-pill.audible {
+  background: var(--accent-sage-soft);
+  color: var(--accent-green);
+  border-color: var(--accent-sage);
+}
+
+.video-audio-pill.spotify-ducked {
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--btn-indigo);
+  border-color: rgba(79, 70, 229, 0.35);
+}
+
+.video-audio-pill.muted {
+  background: rgba(245, 158, 11, 0.22);
+  color: var(--ink-primary);
+  border-color: var(--btn-amber);
+}
+
 .video-yt-link {
   font-size: 12px;
   font-weight: 800;
   color: var(--btn-blue);
   text-decoration: none;
   flex-shrink: 0;
+}
+
+.warmup-checklist-card {
+  align-items: stretch;
+}
+
+.warmup-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.warmup-step-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-page);
+  border: 1.5px solid var(--bg-hairline);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.warmup-step-item:hover {
+  background: var(--bg-hover);
+}
+
+.warmup-step-item.checked {
+  background: var(--accent-sage-soft);
+  border-color: var(--accent-sage);
+}
+
+.warmup-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink-primary);
+  color: var(--bg-page);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.warmup-step-item.checked .warmup-step-num {
+  background: var(--btn-emerald);
+  color: #ffffff;
+}
+
+.warmup-step-text {
+  line-height: 1.3;
+}
+
+.step-chip.warmup-chip {
+  flex: 0.78;
 }
 
 .muscle-card {
@@ -1273,6 +1408,10 @@ select:focus-visible {
 
 .action-row.four-btns {
   grid-template-columns: 1.1fr 1.45fr 1fr 0.8fr;
+}
+
+.action-row.three-btns {
+  grid-template-columns: 1fr 1.45fr 0.9fr;
 }
 
 .action-btn {
@@ -2419,6 +2558,7 @@ select:focus-visible {
   }
   .action-row.five-btns,
   .action-row.four-btns,
+  .action-row.three-btns,
   .home-cta-row {
     grid-template-columns: 1fr 1fr;
     padding-right: 0;
