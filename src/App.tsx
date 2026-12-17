@@ -8,6 +8,7 @@ import { MediaHub } from './components/MediaHub';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
+import { WarmupStage } from './components/WarmupStage';
 import { WeightCheckinModal } from './components/WeightCheckinModal';
 import { WorkoutFeedbackModal } from './components/WorkoutFeedbackModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
@@ -892,7 +893,7 @@ export function App() {
     setWarmupLeft((prev) => Math.max(30, Math.min(600, prev + delta)));
   };
 
-  // Start Today's Workout -> Starts Warm-Up first unless already done today or user picked a later exercise
+  // Start Today's Workout -> Starts Pre-Workout Warm-Up first unless already done today or user picked a later exercise
   const handleStartDayWorkout = () => {
     const warmKey = `${getTodayISO()}:day${activeDay.dayNumber}`;
     const shouldStartWithWarmup =
@@ -901,15 +902,16 @@ export function App() {
     setMusicMinimized(true);
     setTimerPhase('work');
     setWorkElapsed(0);
-    setTimerRunning(true);
     if (shouldStartWithWarmup && activeDay.warmup) {
+      setTimerRunning(false);
       playTone('demo', soundEnabled);
       speakCoach(
-        `Starting Day ${activeDay.dayNumber} Warm-Up. ${activeDay.warmup.title}.`,
+        `Day ${activeDay.dayNumber} Warm-Up ready. ${activeDay.warmup.title}. Press Start Warm-Up when ready.`,
         voiceEnabled,
       );
     } else {
       setInWarmup(false);
+      setTimerRunning(true);
       playTone('work', soundEnabled);
       announceWorkoutStart(activeExercise, currentSet);
     }
@@ -1806,24 +1808,13 @@ export function App() {
                   </div>
                 </div>
 
-                <ExerciseVideoGuide
-                  exerciseId={activeDay.warmup.id}
-                  exerciseName={activeDay.warmup.title}
-                  cue={activeDay.warmup.focus}
-                  targetMuscles={[]}
-                  videos={[
-                    {
-                      id: activeDay.warmup.youtubeVideoId,
-                      label: activeDay.warmup.videoLabel,
-                    },
-                  ]}
-                  setsCount={1}
-                  currentSet={1}
-                  exerciseDone={isWarmupDoneToday}
-                  spotifyPlaying={spotifyPlaying}
-                  warmupSteps={activeDay.warmup.steps}
-                  warmupCheckedSteps={warmupCheckedSteps}
-                  onToggleWarmupStep={(stepIdx) =>
+                <WarmupStage
+                  warmup={activeDay.warmup}
+                  warmupLeft={warmupLeft}
+                  timerRunning={timerRunning}
+                  isDoneToday={isWarmupDoneToday}
+                  checkedSteps={warmupCheckedSteps}
+                  onToggleStep={(stepIdx) =>
                     setWarmupCheckedSteps((prev) => {
                       const next = [...prev];
                       next[stepIdx] = !next[stepIdx];
@@ -1849,7 +1840,13 @@ export function App() {
                         <polygon points="6 4 20 12 6 20 6 4" />
                       )}
                     </svg>
-                    <span>{timerRunning ? 'Pause Warm-Up' : 'Start Warm-Up Timer'}</span>
+                    <span>
+                      {timerRunning
+                        ? 'Pause Warm-Up'
+                        : warmupLeft < activeDay.warmup.durationSeconds
+                          ? 'Resume Warm-Up'
+                          : 'Start Warm-Up'}
+                    </span>
                   </button>
 
                   <button
@@ -1860,7 +1857,7 @@ export function App() {
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
-                    <span>Warm-Up Done · Start Workout 1 →</span>
+                    <span>End Warm-Up · Start Workout 1 →</span>
                   </button>
 
                   <button

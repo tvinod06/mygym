@@ -86,9 +86,6 @@ interface ExerciseVideoGuideProps {
   currentSet: number;
   exerciseDone: boolean;
   spotifyPlaying: boolean;
-  warmupSteps?: string[];
-  warmupCheckedSteps?: boolean[];
-  onToggleWarmupStep?: (idx: number) => void;
 }
 
 export function ExerciseVideoGuide({
@@ -101,9 +98,6 @@ export function ExerciseVideoGuide({
   currentSet,
   exerciseDone,
   spotifyPlaying,
-  warmupSteps,
-  warmupCheckedSteps,
-  onToggleWarmupStep,
 }: ExerciseVideoGuideProps) {
   const [selectedClipIdx, setSelectedClipIdx] = useState(0);
   const [manualMuted, setManualMuted] = useState(false);
@@ -351,69 +345,45 @@ export function ExerciseVideoGuide({
         </div>
       </div>
 
-      {warmupSteps && warmupSteps.length > 0 ? (
-        <div className="muscle-card warmup-checklist-card" aria-label="Warm-Up Checklist">
-          <div className="muscle-info" style={{ width: '100%' }}>
-            <div className="muscle-heading">Pre-Workout Warm-Up Checklist</div>
-            <div className="warmup-steps-list">
-              {warmupSteps.map((step, idx) => {
-                const checked = Boolean(warmupCheckedSteps?.[idx]);
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`warmup-step-item ${checked ? 'checked' : ''}`}
-                    onClick={() => onToggleWarmupStep?.(idx)}
-                  >
-                    <span className="warmup-step-num">{checked ? '✓' : idx + 1}</span>
-                    <span className="warmup-step-text">{step}</span>
-                  </button>
-                );
+      <div className="muscle-card" aria-label="Target Muscle Groups and Set Progress">
+        <div className="anatomy-panel">
+          <MuscleHighlightMap muscles={targetMuscles} compact />
+        </div>
+
+        <div className="muscle-info">
+          <div className="muscle-heading">Target Muscles</div>
+          <div className="muscle-tags">
+            {targetMuscles.map((muscle, idx) => (
+              <span
+                key={muscle}
+                className={`muscle-tag ${idx === 0 ? 'primary' : 'secondary'}`}
+              >
+                {DISPLAY_MUSCLE_LABELS[muscle]}
+              </span>
+            ))}
+          </div>
+
+          <div className="set-progress-row">
+            <span>
+              {exerciseDone
+                ? `All ${setsCount} Sets Done ✓`
+                : `Set ${Math.min(currentSet, setsCount)} of ${setsCount}`}
+            </span>
+            <div className="set-dots" aria-hidden="true">
+              {Array.from({ length: setsCount }, (_, idx) => {
+                const setNumber = idx + 1;
+                const cls =
+                  exerciseDone || setNumber < currentSet
+                    ? 'done'
+                    : setNumber === currentSet
+                      ? 'current'
+                      : '';
+                return <span key={setNumber} className={`set-dot ${cls}`} />;
               })}
             </div>
           </div>
         </div>
-      ) : (
-        <div className="muscle-card" aria-label="Target Muscle Groups and Set Progress">
-          <div className="anatomy-panel">
-            <MuscleHighlightMap muscles={targetMuscles} compact />
-          </div>
-
-          <div className="muscle-info">
-            <div className="muscle-heading">Target Muscles</div>
-            <div className="muscle-tags">
-              {targetMuscles.map((muscle, idx) => (
-                <span
-                  key={muscle}
-                  className={`muscle-tag ${idx === 0 ? 'primary' : 'secondary'}`}
-                >
-                  {DISPLAY_MUSCLE_LABELS[muscle]}
-                </span>
-              ))}
-            </div>
-
-            <div className="set-progress-row">
-              <span>
-                {exerciseDone
-                  ? `All ${setsCount} Sets Done ✓`
-                  : `Set ${Math.min(currentSet, setsCount)} of ${setsCount}`}
-              </span>
-              <div className="set-dots" aria-hidden="true">
-                {Array.from({ length: setsCount }, (_, idx) => {
-                  const setNumber = idx + 1;
-                  const cls =
-                    exerciseDone || setNumber < currentSet
-                      ? 'done'
-                      : setNumber === currentSet
-                        ? 'current'
-                        : '';
-                  return <span key={setNumber} className={`set-dot ${cls}`} />;
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -92,8 +92,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '12 scapular push-ups against bench + 10 light bent-over DB Y-T raises',
         '10 warm-up empty-barbell chest presses before loading plates',
       ],
-      youtubeVideoId: '3ps2mO4BIT8',
-      videoLabel: '5-Min Upper Body & Shoulder Warm-Up',
+      animationKind: 'arm_circles',
     },
     exercises: [
       {
@@ -368,8 +367,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '8/side alternating reverse lunges + world’s greatest twist stretch',
         '15 bodyweight glute bridges & 15 quick ankle calf pumps',
       ],
-      youtubeVideoId: '0SRagpbxhCo',
-      videoLabel: '4-Min Lower Body Warm-Up Before Leg Day',
+      animationKind: 'squat_mobility',
     },
     exercises: [
       {
@@ -644,8 +642,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '15 bent-over bodyweight T-Y-W scapular squeezes (no weights)',
         '10 light empty-barbell bent-over rows + 10 light wrist/bicep warm-up curls',
       ],
-      youtubeVideoId: 'tWwmsIY2Vlk',
-      videoLabel: '5-Min Upper Body & Thoracic Mobility Warm-Up',
+      animationKind: 'thoracic_twist',
     },
     exercises: [
       {
@@ -870,8 +867,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '30s slow mountain climbers + 30s standing torso rotations',
         '10 light goblet squats + 20s hollow-body / plank core hold',
       ],
-      youtubeVideoId: '3qyWpJ34dWw',
-      videoLabel: '5-Min Full Body Dynamic Warm-Up Stretch',
+      animationKind: 'jumping_jacks',
     },
     exercises: [
       {
@@ -1097,8 +1093,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '15 bodyweight glute bridges + 10/side clamshells / side leg raises',
         '10 warm-up empty-barbell Romanian deadlifts before loading weight',
       ],
-      youtubeVideoId: '0SRagpbxhCo',
-      videoLabel: '4-Min Hip, Hamstring & Glute Warm-Up',
+      animationKind: 'hip_hinge',
     },
     exercises: [
       {
@@ -1325,8 +1320,7 @@ export const FIVE_DAY_PROGRAM: WorkoutDay[] = [
         '10 scapular push-ups + 12 light band/bodyweight lateral raises',
         '20s brisk high-knee march before starting catch-up or bonus rounds',
       ],
-      youtubeVideoId: '3qyWpJ34dWw',
-      videoLabel: '5-Min Full Body Dynamic Warm-Up Stretch',
+      animationKind: 'full_body_flow',
     },
     exercises: [
       {

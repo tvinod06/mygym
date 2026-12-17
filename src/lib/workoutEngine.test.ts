@@ -183,7 +183,7 @@ describe('workoutEngine', () => {
       expect(day.warmup).toBeDefined();
       expect(day.warmup!.durationSeconds).toBeGreaterThanOrEqual(180);
       expect(day.warmup!.steps.length).toBeGreaterThanOrEqual(3);
-      expect(day.warmup!.youtubeVideoId).toMatch(/^[A-Za-z0-9_-]{11}$/);
+      expect(day.warmup!.animationKind).toBeTruthy();
 
       for (const ex of day.exercises) {
         exerciseCount += 1;

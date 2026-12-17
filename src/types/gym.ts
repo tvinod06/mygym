@@ -60,6 +60,14 @@ export interface ExerciseVideoClip {
   label: string;
 }
 
+export type WarmupAnimationKind =
+  | 'arm_circles'
+  | 'squat_mobility'
+  | 'thoracic_twist'
+  | 'jumping_jacks'
+  | 'hip_hinge'
+  | 'full_body_flow';
+
 export interface WarmupRoutine {
   id: string;
   title: string;
@@ -67,8 +75,7 @@ export interface WarmupRoutine {
   durationSeconds: number;
   focus: string;
   steps: string[];
-  youtubeVideoId: string;
-  videoLabel: string;
+  animationKind: WarmupAnimationKind;
 }
 
 export interface ExerciseItem {
