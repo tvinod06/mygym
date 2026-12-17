@@ -189,8 +189,11 @@ describe('workoutEngine', () => {
         exerciseCount += 1;
         expect(deprecatedMismatchedIds.has(ex.youtubeFormVideoId)).toBe(false);
         expect(ex.youtubeFormVideoId).toMatch(/^[A-Za-z0-9_-]{11}$/);
+        if (day.dayNumber === 1 || day.dayNumber === 2) {
+          expect(ex.equipment).not.toContain('treadmill');
+        }
       }
     }
-    expect(exerciseCount).toBe(38);
+    expect(exerciseCount).toBe(36);
   });
 });
