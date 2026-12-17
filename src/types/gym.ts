@@ -55,11 +55,6 @@ export interface PartnerAssignment {
   youtubeVideoId: string;
 }
 
-export interface ExerciseVideoClip {
-  id: string;
-  label: string;
-}
-
 export type WarmupAnimationKind =
   | 'arm_circles'
   | 'squat_mobility'
@@ -95,7 +90,6 @@ export interface ExerciseItem {
   photoAlt: string;
   cues: string[];
   youtubeFormVideoId: string;
-  videoGuides?: ExerciseVideoClip[];
   partnerA: PartnerAssignment;
   partnerB: PartnerAssignment;
 }

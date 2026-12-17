@@ -1208,10 +1208,6 @@ export function App() {
   const warmupDayKey = `${todayISO}:day${activeDay.dayNumber}`;
   const isWarmupDoneToday = completedWarmupDays.includes(warmupDayKey);
   const showingWarmup = Boolean(activeDay.warmup && inWarmup);
-  const activeExerciseVideos =
-    activeExercise.videoGuides && activeExercise.videoGuides.length > 0
-      ? activeExercise.videoGuides
-      : [{ id: activeExercise.youtubeFormVideoId, label: activeExercise.name }];
 
   useEffect(() => {
     if (screen === 'landing') {
@@ -1995,11 +1991,10 @@ export function App() {
 
                 {/* Video + Muscle Map */}
                 <ExerciseVideoGuide
-                  exerciseId={activeExercise.id}
                   exerciseName={activeExercise.name}
                   cue={activeExercise.cues[0]}
                   targetMuscles={activeExercise.targetMuscles}
-                  videos={activeExerciseVideos}
+                  videoId={activeExercise.youtubeFormVideoId}
                   setsCount={activeExercise.setsCount}
                   currentSet={currentSet}
                   exerciseDone={activeExerciseDoneToday}

@@ -169,7 +169,7 @@ describe('workoutEngine', () => {
     expect(JSON.stringify(cleaned)).not.toContain('secret-client-id');
   });
 
-  it('includes a tailored pre-workout warm-up and verified split videos for every day and exercise', () => {
+  it('includes a shared full-body warm-up and one exact verified video per split exercise', () => {
     const deprecatedMismatchedIds = new Set([
       '9R-3UT1Vd9o',
       'dZ-ScqoKicw',
@@ -188,14 +188,9 @@ describe('workoutEngine', () => {
       for (const ex of day.exercises) {
         exerciseCount += 1;
         expect(deprecatedMismatchedIds.has(ex.youtubeFormVideoId)).toBe(false);
-        expect(ex.videoGuides?.length).toBeGreaterThanOrEqual(1);
-        expect(ex.videoGuides![0].id).toBe(ex.youtubeFormVideoId);
-        for (const clip of ex.videoGuides!) {
-          expect(clip.id).toMatch(/^[A-Za-z0-9_-]{11}$/);
-          expect(deprecatedMismatchedIds.has(clip.id)).toBe(false);
-        }
+        expect(ex.youtubeFormVideoId).toMatch(/^[A-Za-z0-9_-]{11}$/);
       }
     }
-    expect(exerciseCount).toBe(25);
+    expect(exerciseCount).toBe(38);
   });
 });

@@ -772,12 +772,17 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   flex: 1;
-  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.breadcrumb-steps::-webkit-scrollbar {
+  display: none;
 }
 
 .step-chip {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 112px;
+  min-width: 112px;
   height: 40px;
   border-radius: var(--r-chip);
   border: 1px solid var(--bg-hairline);
@@ -1069,40 +1074,6 @@ select:focus-visible {
   height: 100%;
   border: 0;
   display: block;
-}
-
-.video-split-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: #1e1b18;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  overflow-x: auto;
-  flex-shrink: 0;
-}
-
-.video-split-tab {
-  padding: 6px 14px;
-  border-radius: var(--r-pill);
-  font-size: 13px;
-  font-weight: 800;
-  color: rgba(255, 253, 243, 0.78);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  white-space: nowrap;
-  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
-}
-
-.video-split-tab:hover {
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-}
-
-.video-split-tab.active {
-  background: var(--btn-blue);
-  color: #ffffff;
-  border-color: var(--btn-blue);
 }
 
 .video-bar-strip {

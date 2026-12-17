@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BodyMuscle, ExerciseVideoClip } from '../types/gym';
+import type { BodyMuscle } from '../types/gym';
 import { DISPLAY_MUSCLE_LABELS, MuscleHighlightMap } from './MuscleHighlightMap';
 
 interface YTPlayerInstance {
@@ -77,11 +77,10 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 }
 
 interface ExerciseVideoGuideProps {
-  exerciseId: string;
   exerciseName: string;
   cue: string;
   targetMuscles: BodyMuscle[];
-  videos: ExerciseVideoClip[];
+  videoId: string;
   setsCount: number;
   currentSet: number;
   exerciseDone: boolean;
@@ -89,17 +88,15 @@ interface ExerciseVideoGuideProps {
 }
 
 export function ExerciseVideoGuide({
-  exerciseId,
   exerciseName,
   cue,
   targetMuscles,
-  videos,
+  videoId,
   setsCount,
   currentSet,
   exerciseDone,
   spotifyPlaying,
 }: ExerciseVideoGuideProps) {
-  const [selectedClipIdx, setSelectedClipIdx] = useState(0);
   const [manualMuted, setManualMuted] = useState(false);
   const [autoplayNeedsTap, setAutoplayNeedsTap] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
@@ -109,16 +106,6 @@ export function ExerciseVideoGuide({
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const activeLoadedVideoIdRef = useRef<string>('');
   const shouldMuteRef = useRef<boolean>(spotifyPlaying);
-
-  const safeClips: ExerciseVideoClip[] =
-    videos.length > 0 ? videos : [{ id: 'SCVCLChPQFY', label: exerciseName }];
-  const activeClip = safeClips[selectedClipIdx] ?? safeClips[0];
-  const videoId = activeClip.id;
-
-  // Reset clip selector whenever exercise or warm-up changes
-  useEffect(() => {
-    setSelectedClipIdx(0);
-  }, [exerciseId]);
 
   const shouldMute = spotifyPlaying || manualMuted;
   shouldMuteRef.current = shouldMute;
@@ -180,8 +167,6 @@ export function ExerciseVideoGuide({
               applyMuteState(event.target, shouldMuteRef.current);
               event.target.playVideo();
 
-              // Safety fallback: if browser autoplay policy blocks unmuted initial play,
-              // immediately fall back to muted playback and prompt a single tap to unmute.
               if (!shouldMuteRef.current) {
                 window.setTimeout(() => {
                   if (!mounted || shouldMuteRef.current) return;
@@ -200,7 +185,6 @@ export function ExerciseVideoGuide({
             },
             onStateChange: (event) => {
               if (!mounted) return;
-              // Seamlessly loop every video (including multi-clip switches via loadVideoById)
               if (event.data === 0) {
                 event.target.playVideo();
               }
@@ -230,11 +214,11 @@ export function ExerciseVideoGuide({
         hostRef.current.replaceChildren();
       }
     };
-    // Intentionally mount YT.Player once; videoId swaps happen cleanly via loadVideoById below
+    // Intentionally mount YT.Player once; video swaps happen cleanly via loadVideoById below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiFallback]);
 
-  // Swap video ID without tearing down or resetting mute sync when changing exercise/clip tab
+  // Swap video ID cleanly without tearing down or resetting mute state when moving between workouts
   useEffect(() => {
     if (!playerReady || !playerRef.current) return;
     if (activeLoadedVideoIdRef.current === videoId) return;
@@ -279,23 +263,6 @@ export function ExerciseVideoGuide({
   return (
     <div className="media-grid">
       <div className="video-card">
-        {safeClips.length > 1 && (
-          <div className="video-split-tabs" role="tablist" aria-label="Movement Video Parts">
-            {safeClips.map((clip, idx) => (
-              <button
-                key={`${clip.id}-${idx}`}
-                type="button"
-                role="tab"
-                aria-selected={idx === selectedClipIdx}
-                className={`video-split-tab ${idx === selectedClipIdx ? 'active' : ''}`}
-                onClick={() => setSelectedClipIdx(idx)}
-              >
-                {clip.label}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="video-iframe-wrap">
           {apiFallback ? (
             <iframe
