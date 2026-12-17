@@ -1778,7 +1778,6 @@ export function App() {
                         ~{activeDay.warmup.durationMinutes} min Prep
                       </span>
                       <span className="spec-pill">{activeDay.warmup.focus}</span>
-                      <span className="spec-pill">Before Workout 1: {activeDayExercises[0]?.name}</span>
                     </div>
                   </div>
 
