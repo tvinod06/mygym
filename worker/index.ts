@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from './agentSummary';
-import { applyAdjust, buildAgentSummaryV2, buildCoach, validateAdjust, validateExerciseLog, validateWeighIn } from './agentApi';
+import { applyAdjust, applyCommand, buildAgentSummaryV2, buildCoach, validateAdjust, validateCommand, validateExerciseLog, validateWeighIn, type AgentCommandAction } from './agentApi';
 
 // Secret set via `wrangler secret put AGENT_TOKEN` (see README "Agent API").
 // Declared here so the generated worker-configuration.d.ts stays untouched;
@@ -692,6 +692,30 @@ export class GymHouseholdDO extends DurableObject<Env> {
     if (adj.action === 'skip-day') training.selectedProgramIndex = ((training.selectedProgramIndex ?? 0) + 1) % 5;
     this.writeFullState({ ...state, profiles, activeTraining: training });
     return { ok: true as const, action: adj.action, changed, reversibleVia: 'set-next-day' };
+  }
+
+  async agentCommand(cmd: { action: AgentCommandAction; seconds?: number }) {
+    const state = this.readState();
+    if (!state) return { ok: false as const, error: 'no household state' };
+    const { checkpoint, changed, exerciseName, atEnd } = applyCommand(state.activeTraining, cmd);
+    const now = new Date().toISOString();
+    const activeTraining = { ...checkpoint, updatedAt: now };
+    this.writeCheckpoint(activeTraining);
+    const updated = this.readState();
+    if (updated) this.broadcastState(updated, 'state_updated');
+    return {
+      ok: true as const,
+      action: cmd.action,
+      changed,
+      atEnd,
+      exerciseIdx: activeTraining.exerciseIdx,
+      exerciseName,
+      currentSet: activeTraining.currentSet,
+      timerPhase: activeTraining.timerPhase,
+      timerRunning: activeTraining.timerRunning,
+      restLeft: activeTraining.restLeft,
+      selectedProgramIndex: activeTraining.selectedProgramIndex,
+    };
   }
 
   private getExpectedPin(): string {
@@ -1462,6 +1486,12 @@ export default {
         const v = validateAdjust(await readBody());
         if (!v.ok) return json({ error: v.error }, 400);
         const r = await stub.agentAdjust(v.value);
+        return json(r, r.ok ? 200 : 404);
+      }
+      if (url.pathname === '/api/agent/command' && request.method === 'POST') {
+        const v = validateCommand(await readBody());
+        if (!v.ok) return json({ error: v.error }, 400);
+        const r = await stub.agentCommand(v.value);
         return json(r, r.ok ? 200 : 404);
       }
       return json({ error: 'Not found', path: url.pathname }, 404);

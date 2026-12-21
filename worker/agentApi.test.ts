@@ -80,3 +80,59 @@ describe('validation', () => {
     expect(rest.profiles[0].restOffsetDays).toBe(1);
   });
 });
+
+import { applyCommand, validateCommand } from './agentApi';
+
+describe('agent command (voice next exercise)', () => {
+  const cp = {
+    sessionChosen: true, selectedProgramIndex: 4, exerciseIdx: 0, currentSet: 2,
+    inWarmup: false, guideMode: 'photo' as const, timerPhase: 'work' as const,
+    demoLeft: 10, workElapsed: 30, restLeft: 75, restDuration: 75,
+    timerRunning: true, stageFullscreen: false, updatedAt: '2026-12-20T10:00:00Z',
+  };
+  it('next-exercise advances, resets set, loads next exercise timers', () => {
+    const r = applyCommand(cp, { action: 'next-exercise' });
+    expect(r.changed).toBe(true);
+    expect(r.checkpoint.exerciseIdx).toBe(1);
+    expect(r.checkpoint.currentSet).toBe(1);
+    expect(r.checkpoint.timerPhase).toBe('work');
+    expect(r.checkpoint.workElapsed).toBe(0);
+    expect(r.exerciseName).toBeTruthy();
+    expect(cp.exerciseIdx).toBe(0); // pure
+  });
+  it('next-exercise clamps at last exercise', () => {
+    const last = applyCommand({ ...cp, exerciseIdx: 99 }, { action: 'next-exercise' });
+    expect(last.atEnd).toBe(true);
+    expect(last.changed).toBe(false);
+    expect(last.checkpoint.exerciseIdx).toBeLessThan(99);
+  });
+  it('prev-exercise goes back, clamps at 0', () => {
+    expect(applyCommand({ ...cp, exerciseIdx: 2 }, { action: 'prev-exercise' }).checkpoint.exerciseIdx).toBe(1);
+    expect(applyCommand(cp, { action: 'prev-exercise' }).changed).toBe(false);
+  });
+  it('set-done increments set + starts rest, then moves exercise at sets end', () => {
+    const r = applyCommand({ ...cp, currentSet: 1 }, { action: 'set-done' });
+    expect(r.checkpoint.currentSet).toBe(2);
+    expect(r.checkpoint.timerPhase).toBe('rest');
+    expect(r.checkpoint.restLeft).toBeGreaterThan(0);
+    const done = applyCommand({ ...cp, currentSet: 99 }, { action: 'set-done' });
+    expect(done.checkpoint.exerciseIdx).toBe(1);
+    expect(done.checkpoint.currentSet).toBe(1);
+  });
+  it('pause/resume/add-rest/start-rest', () => {
+    expect(applyCommand(cp, { action: 'pause-timer' }).checkpoint.timerRunning).toBe(false);
+    expect(applyCommand({ ...cp, timerRunning: false }, { action: 'resume-timer' }).checkpoint.timerRunning).toBe(true);
+    const add = applyCommand(cp, { action: 'add-rest-seconds', seconds: 15 });
+    expect(add.checkpoint.restLeft).toBe(90);
+    expect(add.checkpoint.timerPhase).toBe('rest');
+    const start = applyCommand(cp, { action: 'start-rest', seconds: 45 });
+    expect(start.checkpoint.restLeft).toBe(45);
+    expect(start.checkpoint.timerRunning).toBe(true);
+  });
+  it('validates action and seconds', () => {
+    expect(validateCommand({ action: 'next-exercise' }).ok).toBe(true);
+    expect(validateCommand({ action: 'bogus' }).ok).toBe(false);
+    expect(validateCommand({ action: 'add-rest-seconds', seconds: 9999 }).ok).toBe(false);
+    expect(validateCommand(null).ok).toBe(false);
+  });
+});

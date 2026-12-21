@@ -268,3 +268,141 @@ export function applyAdjust(profiles: Rec[], adj: { action: string; profileId?: 
   });
   return { profiles: next, changed };
 }
+
+// --- Voice-through-Muse workout commands (next exercise etc.) ---
+export const AGENT_COMMANDS = [
+  'next-exercise', 'prev-exercise', 'set-done', 'skip-exercise',
+  'pause-timer', 'resume-timer', 'add-rest-seconds', 'start-rest',
+] as const;
+export type AgentCommandAction = (typeof AGENT_COMMANDS)[number];
+
+export interface CheckpointLike {
+  selectedProgramIndex: number;
+  exerciseIdx: number;
+  currentSet: number;
+  inWarmup?: boolean;
+  timerPhase: 'demo' | 'work' | 'rest';
+  demoLeft: number;
+  workElapsed: number;
+  restLeft: number;
+  restDuration: number;
+  timerRunning: boolean;
+}
+
+export function validateCommand(body: unknown) {
+  const b = rec(body);
+  if (!b) return { ok: false as const, error: 'body must be an object' };
+  const action = str(b.action);
+  if (!action || !(AGENT_COMMANDS as readonly string[]).includes(action)) {
+    return { ok: false as const, error: `action must be one of ${AGENT_COMMANDS.join('|')}` };
+  }
+  const seconds = num(b.seconds);
+  if (seconds !== null && (!Number.isInteger(seconds) || seconds < -600 || seconds > 600)) {
+    return { ok: false as const, error: 'seconds must be integer -600..600' };
+  }
+  return {
+    ok: true as const,
+    value: { action: action as AgentCommandAction, seconds: seconds ?? undefined },
+  };
+}
+
+/**
+ * Pure checkpoint transition for voice commands. Exercise/set counts come
+ * from FIVE_DAY_PROGRAM[selectedProgramIndex]; unknown index (e.g. Day 6
+ * bonus queue, built client-side) falls back to clamp 0..11, 3 sets.
+ * Note: TV applyCloudState applies exerciseIdx/currentSet/timerPhase/
+ * restLeft/demoLeft/workElapsed/inWarmup, but not timerRunning — pause/
+ * resume persist server-side and may not flip the on-screen timer until
+ * a UI change applies it.
+ */
+export function applyCommand<T extends CheckpointLike>(
+  cp: T,
+  cmd: { action: AgentCommandAction; seconds?: number },
+): { checkpoint: T; changed: boolean; exerciseName: string | null; atEnd: boolean } {
+  const day = FIVE_DAY_PROGRAM[cp.selectedProgramIndex];
+  const exercises = day?.exercises ?? [];
+  const maxIdx = exercises.length > 0 ? exercises.length - 1 : 11;
+  const clampIdx = (i: number) => Math.min(maxIdx, Math.max(0, i));
+  const curIdx = clampIdx(Math.trunc(cp.exerciseIdx) || 0);
+  const cur = exercises[curIdx];
+  const setsTotal = cur?.setsCount ?? 3;
+  const next: T = { ...cp, exerciseIdx: curIdx };
+  let changed = true;
+  let atEnd = false;
+
+  const goTo = (idx: number) => {
+    const target = clampIdx(idx);
+    const ex = exercises[target];
+    next.exerciseIdx = target;
+    next.currentSet = 1;
+    next.inWarmup = false;
+    next.timerPhase = 'work';
+    next.workElapsed = 0;
+    if (ex) {
+      next.demoLeft = ex.demoSeconds;
+      next.restDuration = ex.restSeconds;
+      next.restLeft = ex.restSeconds;
+    }
+    next.timerRunning = true;
+    atEnd = target >= maxIdx;
+    changed = target !== curIdx || cp.currentSet !== 1 || Boolean(cp.inWarmup);
+  };
+
+  switch (cmd.action) {
+    case 'next-exercise':
+    case 'skip-exercise':
+      if (cp.inWarmup) goTo(0);
+      else if (curIdx >= maxIdx) { atEnd = true; changed = false; }
+      else goTo(curIdx + 1);
+      break;
+    case 'prev-exercise':
+      if (curIdx <= 0) changed = false;
+      else goTo(curIdx - 1);
+      break;
+    case 'set-done': {
+      const set = Math.max(1, Math.trunc(cp.currentSet) || 1);
+      if (set < setsTotal) {
+        next.currentSet = set + 1;
+        next.inWarmup = false;
+        next.timerPhase = 'rest';
+        next.restLeft = next.restDuration > 0 ? next.restDuration : (cur?.restSeconds ?? 60);
+        next.timerRunning = true;
+      } else if (curIdx < maxIdx) {
+        goTo(curIdx + 1);
+      } else {
+        atEnd = true;
+        next.timerRunning = false;
+        changed = cp.timerRunning !== false;
+      }
+      break;
+    }
+    case 'pause-timer':
+      changed = cp.timerRunning !== false;
+      next.timerRunning = false;
+      break;
+    case 'resume-timer':
+      changed = cp.timerRunning !== true;
+      next.timerRunning = true;
+      break;
+    case 'add-rest-seconds': {
+      const delta = cmd.seconds ?? 15;
+      const restLeft = Math.min(3600, Math.max(0, (cp.restLeft || 0) + delta));
+      changed = restLeft !== cp.restLeft || cp.timerPhase !== 'rest';
+      next.timerPhase = 'rest';
+      next.restLeft = restLeft;
+      if (restLeft > next.restDuration) next.restDuration = restLeft;
+      next.timerRunning = true;
+      break;
+    }
+    case 'start-rest': {
+      const secs = cmd.seconds ?? (cp.restDuration > 0 ? cp.restDuration : (cur?.restSeconds ?? 60));
+      next.timerPhase = 'rest';
+      next.restLeft = Math.min(3600, Math.max(0, secs));
+      next.restDuration = next.restLeft;
+      next.timerRunning = true;
+      break;
+    }
+  }
+  const finalEx = exercises[next.exerciseIdx];
+  return { checkpoint: next, changed, exerciseName: finalEx?.name ?? null, atEnd };
+}
