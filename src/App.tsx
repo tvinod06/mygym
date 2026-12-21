@@ -213,7 +213,6 @@ export function App() {
 
   const [nowDate, setNowDate] = useState(() => new Date());
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<'synced' | 'syncing' | 'offline'>('syncing');
 
   const shellRef = useRef<HTMLDivElement>(null);
   const suppressCloudPushRef = useRef(true);
@@ -454,9 +453,6 @@ export function App() {
               ? localSnapshot
               : cloudState;
         baseState = mergedProfiles;
-        setCloudStatus('synced');
-      } else {
-        setCloudStatus('offline');
       }
 
       try {
@@ -555,12 +551,9 @@ export function App() {
     savePersistedState(payload);
 
     if (suppressCloudPushRef.current) return;
-    setCloudStatus('syncing');
 
     const handle = window.setTimeout(() => {
-      void pushCloudHouseholdState(householdId, payload).then((ok) => {
-        setCloudStatus(ok ? 'synced' : 'offline');
-      });
+      void pushCloudHouseholdState(householdId, payload);
     }, 350);
 
     return () => window.clearTimeout(handle);
@@ -1071,34 +1064,6 @@ export function App() {
     }
   };
 
-  // Complete Day manually -> Opens Full-Day Celebration Screen
-  const handleCompleteDay = () => {
-    const targetIds = getSessionTargetIds();
-    const updated = completeWorkoutDayForProfiles(
-      profiles,
-      FIVE_DAY_PROGRAM,
-      selectedProgramIndex,
-      targetIds,
-    );
-    setProfiles(updated);
-    const dayCals = estimateDayCalories(
-      activeDay,
-      activeProfile.currentWeightKg,
-      activeProfile.id,
-    );
-    setCompletedDaySummary({
-      dayIndex: selectedProgramIndex,
-      dayNumber: activeDay.dayNumber,
-      dayTitle: activeDay.shortTitle,
-      doneCount: todayDoneCount || activeDayExercises.length,
-      totalCount: activeDayExercises.length,
-      calories: dayCals,
-    });
-    setFeedbackModalOpen(true);
-    playTone('complete', soundEnabled);
-    speakCoach(`Day ${activeDay.dayNumber} completed! Outstanding work today.`, voiceEnabled);
-  };
-
   const handleSaveDayFeedback = (feeling: WorkoutFeeling, note?: string) => {
     if (!completedDaySummary) {
       setFeedbackModalOpen(false);
@@ -1334,11 +1299,6 @@ export function App() {
     activeProfile.currentWeightKg,
     activeProfile.id,
   );
-  const activeExerciseCalories = estimateExerciseCalories(
-    activeExercise,
-    activeProfile.currentWeightKg,
-    'solo',
-  );
   const lastLoggedWeight = exerciseLogs.find(
     (l) => l.profileId === activeProfile.id && l.exerciseId === activeExercise.id && l.weightUsed,
   )?.weightUsed;
@@ -1389,12 +1349,7 @@ export function App() {
     return (
       <div ref={shellRef} className="tv-viewport pin-lock-viewport" aria-label="Checking TV Session">
         <div className="pin-lock-shell">
-          <div className="pin-lock-brand">
-            <span className="brand-dot" aria-hidden="true" />
-            <span className="pin-lock-kicker">HOME GYM TV · PRIVATE ACCESS</span>
-          </div>
-          <h1 className="pin-lock-title">Checking TV Session...</h1>
-          <p className="pin-lock-subtitle">Securing household workouts and profile history.</p>
+          <h1 className="pin-lock-title">Loading...</h1>
         </div>
       </div>
     );
@@ -1445,22 +1400,22 @@ export function App() {
                 onClick={() => setScreen('landing')}
                 title="Switch who is training"
               >
-                Switch User
+                Switch
               </button>
               <div className="streak-pill">
                 <div className="streak-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.5 2.7-3.2 2.4 1.8 4 4.4 4 7.2A7 7 0 0 1 5 17c0-4.2 3.1-7.8 7-15z" />
                   </svg>
                 </div>
                 <div className="streak-meta">
-                  <span className="streak-label">Daily Streak</span>
-                  <span className="streak-val">{streaks.dailyStreak} Days</span>
+                  <span className="streak-label">Daily</span>
+                  <span className="streak-val">{streaks.dailyStreak}d</span>
                 </div>
               </div>
               <div className="streak-pill">
                 <div className="streak-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
                     <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
                     <path d="M4 22h16" />
@@ -1468,8 +1423,8 @@ export function App() {
                   </svg>
                 </div>
                 <div className="streak-meta">
-                  <span className="streak-label">Weekly Streak</span>
-                  <span className="streak-val">{streaks.weeklyStreak} Weeks</span>
+                  <span className="streak-label">Weekly</span>
+                  <span className="streak-val">{streaks.weeklyStreak}w</span>
                 </div>
               </div>
             </div>
@@ -1480,28 +1435,15 @@ export function App() {
             </div>
 
             <div className="profile-group">
-              <button
-                type="button"
-                className={`wake-pill ${wakeLock.awakeActive ? 'is-awake' : wakeLock.needsGesture ? 'is-pending' : ''}`}
-                onClick={wakeLock.retryWakeLock}
-                title={`Display stay-awake mode: ${wakeLock.awakeMethod}`}
-              >
-                {wakeLock.awakeActive
-                  ? 'TV Awake'
-                  : wakeLock.needsGesture
-                    ? 'Tap: Keep Awake'
-                    : 'Keep Awake'}
-              </button>
-              <span
-                className={`cloud-pill ${cloudStatus === 'synced' ? 'ok' : ''}`}
-                title="Cloudflare Durable Object Sync"
-              >
-                {cloudStatus === 'synced'
-                  ? 'Synced'
-                  : cloudStatus === 'syncing'
-                    ? 'Saving...'
-                    : 'Local'}
-              </span>
+              {wakeLock.needsGesture && (
+                <button
+                  type="button"
+                  className="wake-pill is-pending"
+                  onClick={wakeLock.retryWakeLock}
+                >
+                  Tap: Keep Awake
+                </button>
+              )}
               <button
                 type="button"
                 className="nav-step-btn"
@@ -1509,13 +1451,6 @@ export function App() {
               >
                 {weightCheckinStatus.due && <span className="due-dot" />}
                 Weigh-In
-              </button>
-              <button
-                type="button"
-                className="nav-step-btn"
-                onClick={handleCompleteDay}
-              >
-                Complete Day
               </button>
               <button
                 type="button"
@@ -1530,17 +1465,17 @@ export function App() {
                 onClick={() => handleLockApp(false)}
                 title="Lock app with TV PIN"
               >
-                Lock TV
+                Lock
               </button>
             </div>
           </header>
 
           <div className="home-main-grid">
-            {/* Left Sidebar: Compact Calendar + Goals + Gear */}
+            {/* Left Sidebar: Compact Calendar + Goals */}
             <aside className="side-col">
               <section className="panel" aria-label="Workout and Missed Day Calendar">
                 <div className="panel-head">
-                  <span className="panel-title">Activity Calendar</span>
+                  <span className="panel-title">Calendar</span>
                   <button
                     type="button"
                     className="panel-link-btn"
@@ -1567,16 +1502,16 @@ export function App() {
                   </span>
                   <span className="legend-item">
                     <span className="legend-dot" style={{ background: 'var(--accent-blush)' }} />
-                    HIIT
+                    Rest
                   </span>
                   <span className="legend-item">
                     <span className="legend-dot" style={{ background: 'var(--ink-muted)' }} />
-                    Missed
+                    Miss
                   </span>
                 </div>
               </section>
 
-              <section className="panel" aria-label="Goals and Home Equipment">
+              <section className="panel" aria-label="Goals">
                 <div className="panel-head">
                   <span className="panel-title">
                     {sessionMode === 'together'
@@ -1588,7 +1523,7 @@ export function App() {
                     className="panel-link-btn"
                     onClick={() => setMuscleModalOpen(true)}
                   >
-                    14/14 Muscles
+                    Muscles
                   </button>
                 </div>
 
@@ -1612,7 +1547,7 @@ export function App() {
                     <div className="home-goal-row">
                       <span>{partnerBProfile.name}</span>
                       <strong>
-                        {p2Stats.workoutsLast7Days}/{partnerBProfile.weeklyTargetDays} days
+                        {p2Stats.workoutsLast7Days}/{partnerBProfile.weeklyTargetDays}d
                       </strong>
                     </div>
                     <div className="stat-bar">
@@ -1629,12 +1564,12 @@ export function App() {
                   <div className="home-goals-stack">
                     <div className="home-goal-row">
                       <span>
-                        {activeProfile.goalMode === 'lose_weight' ? 'Weight Goal' : 'Weekly Pace'}
+                        {activeProfile.goalMode === 'lose_weight' ? 'Target' : 'Weekly'}
                       </span>
                       <strong>
                         {activeProfile.goalMode === 'lose_weight'
                           ? `${activeProfile.currentWeightKg} → ${activeProfile.targetWeightKg} kg`
-                          : `${activeStats.workoutsLast7Days}/${activeProfile.weeklyTargetDays} days`}
+                          : `${activeStats.workoutsLast7Days}/${activeProfile.weeklyTargetDays}d`}
                       </strong>
                     </div>
                     <div className="stat-bar">
@@ -1648,12 +1583,6 @@ export function App() {
                     </div>
                   </div>
                 )}
-
-                <div className="equip-list" style={{ marginTop: 10 }}>
-                  <div className="equip-item">US Weight 105 lb Barbell &amp; DBs</div>
-                  <div className="equip-item">YOLEO 6-in-1 Bench &amp; Rack</div>
-                  <div className="equip-item">Home Treadmill</div>
-                </div>
               </section>
             </aside>
 
@@ -1663,31 +1592,23 @@ export function App() {
                 <div className="home-kicker-row">
                   <span className="day-kicker">
                     {activeDay.isOptional
-                      ? 'Optional Day 6 · Missed Catch-Up + Bonus'
+                      ? 'Optional · Day 6'
                       : `Up Next · Day ${activeDay.dayNumber}`}
-                  </span>
-                  <span className="spec-pill">
-                    {sessionMode === 'together'
-                      ? `Together · Rotate Turns on Rest`
-                      : `Solo · ${activeProfile.name}`}
                   </span>
                 </div>
 
                 <h1 className="home-hero-title">
                   Day {activeDay.dayNumber}: {activeDay.shortTitle}
                 </h1>
-                <p className="home-hero-sub">{activeDay.focus}</p>
 
                 <div className="workout-specs">
                   <span className="spec-pill highlight">
-                    {activeDay.warmup
-                      ? `Warm-Up + ${activeDayExercises.length} Workouts`
-                      : `${activeDayExercises.length} Workouts`}
+                    {activeDayExercises.length} Workouts
                   </span>
                   <span className="spec-pill">~{activeDay.estimatedMinutes} min</span>
                   <span className="spec-pill">~{activeDayCalories} kcal</span>
                   <span className="spec-pill">
-                    {todayDoneCount}/{activeDayExercises.length} Done Today
+                    {todayDoneCount}/{activeDayExercises.length} Done
                   </span>
                 </div>
               </div>
@@ -1761,7 +1682,7 @@ export function App() {
                   className="action-btn btn-pause"
                   onClick={() => setRestModalOpen(true)}
                 >
-                  <span>Log Rest / Skip</span>
+                  <span>Rest / Skip</span>
                 </button>
               </div>
             </section>
@@ -1834,18 +1755,18 @@ export function App() {
               </button>
               <div className="streak-pill">
                 <div className="streak-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.5 2.7-3.2 2.4 1.8 4 4.4 4 7.2A7 7 0 0 1 5 17c0-4.2 3.1-7.8 7-15z" />
                   </svg>
                 </div>
                 <div className="streak-meta">
-                  <span className="streak-label">Daily Streak</span>
-                  <span className="streak-val">{streaks.dailyStreak} Days</span>
+                  <span className="streak-label">Daily</span>
+                  <span className="streak-val">{streaks.dailyStreak}d</span>
                 </div>
               </div>
               <div className="streak-pill">
                 <div className="streak-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
                     <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
                     <path d="M4 22h16" />
@@ -1853,8 +1774,8 @@ export function App() {
                   </svg>
                 </div>
                 <div className="streak-meta">
-                  <span className="streak-label">Weekly Streak</span>
-                  <span className="streak-val">{streaks.weeklyStreak} Wks</span>
+                  <span className="streak-label">Weekly</span>
+                  <span className="streak-val">{streaks.weeklyStreak}w</span>
                 </div>
               </div>
             </div>
@@ -1865,18 +1786,15 @@ export function App() {
             </div>
 
             <div className="profile-group">
-              <button
-                type="button"
-                className={`wake-pill ${wakeLock.awakeActive ? 'is-awake' : wakeLock.needsGesture ? 'is-pending' : ''}`}
-                onClick={wakeLock.retryWakeLock}
-                title={`Display stay-awake mode: ${wakeLock.awakeMethod}`}
-              >
-                {wakeLock.awakeActive
-                  ? 'TV Awake'
-                  : wakeLock.needsGesture
-                    ? 'Tap: Keep Awake'
-                    : 'Keep Awake'}
-              </button>
+              {wakeLock.needsGesture && (
+                <button
+                  type="button"
+                  className="wake-pill is-pending"
+                  onClick={wakeLock.retryWakeLock}
+                >
+                  Tap: Keep Awake
+                </button>
+              )}
               <button
                 type="button"
                 className="nav-step-btn"
@@ -1890,24 +1808,6 @@ export function App() {
                 onClick={() => setSoundEnabled((s) => !s)}
               >
                 {soundEnabled ? 'Chime On' : 'Muted'}
-              </button>
-              <button
-                type="button"
-                className="nav-step-btn"
-                onClick={() => {
-                  setTimerRunning(false);
-                  setScreen('landing');
-                }}
-              >
-                Switch User
-              </button>
-              <button
-                type="button"
-                className="nav-step-btn"
-                onClick={() => handleLockApp(false)}
-                title="Lock app with TV PIN"
-              >
-                Lock TV
               </button>
             </div>
           </header>
@@ -2000,24 +1900,16 @@ export function App() {
                     </div>
 
                     <h1 className="workout-title">{activeDay.warmup.title}</h1>
-
-                    <div className="workout-specs">
-                      <span className="spec-pill highlight">
-                        ~{activeDay.warmup.durationMinutes} min Prep
-                      </span>
-                      <span className="spec-pill">{activeDay.warmup.focus}</span>
-                    </div>
                   </div>
 
                   <div className="turn-card" aria-live="polite">
                     <div className="turn-top">
-                      <span className="turn-mode">Warm-Up Countdown</span>
+                      <span className="turn-mode">Warm-Up</span>
                       <span className={`turn-timer ${timerRunning ? 'resting' : ''}`}>
                         {formatTimer(warmupLeft)}
                       </span>
                     </div>
                     <div className="turn-note-row">
-                      <span className="turn-note">All 6 full-body moves play in sequence</span>
                       <div className="rest-tweak-group">
                         <button
                           type="button"
@@ -2079,7 +1971,7 @@ export function App() {
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
-                    <span>End Warm-Up · Start Workout 1 →</span>
+                    <span>Start Workout 1 →</span>
                   </button>
 
                   <button
@@ -2132,7 +2024,6 @@ export function App() {
                           : activeExercise.suggestedWeight}
                       </span>
                       <span className="spec-pill">{equipTagText}</span>
-                      <span className="spec-pill">~{activeExerciseCalories} kcal</span>
                     </div>
                   </div>
 
@@ -2178,7 +2069,7 @@ export function App() {
                           </button>
                         </div>
                         <div className="turn-note-row">
-                          <span className="turn-note">Rotate turns during rest timer</span>
+                          <span className="turn-note">Rest {formatTimer(restDuration)}</span>
                           <div className="rest-tweak-group">
                             <button
                               type="button"

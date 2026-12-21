@@ -125,14 +125,14 @@ select:focus-visible {
  * TOP BAR (58px)
  * ===================================================================== */
 .top-bar {
-  height: 60px;
+  height: 70px;
   background: var(--bg-stone);
   border-bottom: 1px solid var(--bg-hairline);
-  padding: 0 18px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   flex-shrink: 0;
 }
 
@@ -181,15 +181,15 @@ select:focus-visible {
 }
 
 .streak-label {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.45px;
+  letter-spacing: 0.4px;
   color: var(--ink-muted);
 }
 
 .streak-val {
-  font-size: 14px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--ink-primary);
   margin-top: 2px;
@@ -198,24 +198,24 @@ select:focus-visible {
 .clock-pill {
   background: var(--bg-page);
   border-radius: 28px;
-  padding: 5px 20px;
-  min-width: 196px;
+  padding: 6px 22px;
+  min-width: 216px;
   text-align: center;
   box-shadow: var(--shadow-panel);
 }
 
 .clock-time {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 800;
   letter-spacing: -0.3px;
-  line-height: 20px;
+  line-height: 22px;
   color: var(--ink-primary);
 }
 
 .clock-date {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: 17px;
   color: var(--ink-muted);
 }
 
@@ -246,13 +246,13 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 40px;
-  padding: 0 15px;
+  height: 44px;
+  padding: 0 18px;
   border-radius: var(--r-chip);
   border: 1px solid var(--bg-hairline);
   background: var(--bg-page);
   color: var(--ink-primary);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   box-shadow: var(--shadow-panel);
   transition: background 140ms ease, transform 120ms ease;
@@ -392,15 +392,15 @@ select:focus-visible {
 }
 
 .landing-card-title {
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 800;
   color: var(--ink-primary);
 }
 
 .landing-card-desc {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
   color: var(--ink-secondary);
 }
 
@@ -435,7 +435,7 @@ select:focus-visible {
   min-height: 0;
   padding: 14px 18px 10px;
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 330px 1fr;
   gap: 16px;
   align-items: stretch;
 }
@@ -464,17 +464,17 @@ select:focus-visible {
 }
 
 .panel-title {
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
   color: var(--ink-secondary);
 }
 
 .panel-link-btn {
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 6px 12px;
   border-radius: var(--r-pill);
   background: var(--bg-page);
   color: var(--btn-blue);
@@ -484,18 +484,18 @@ select:focus-visible {
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  gap: 7px;
 }
 
 .cal-tile {
-  height: 38px;
+  height: 44px;
   border-radius: var(--r-tile);
   background: var(--bg-page);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 800;
   color: var(--ink-primary);
 }
 
@@ -521,8 +521,8 @@ select:focus-visible {
 .cal-legend {
   display: flex;
   justify-content: space-between;
-  margin-top: 10px;
-  font-size: 11px;
+  margin-top: 12px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-secondary);
 }
@@ -530,25 +530,25 @@ select:focus-visible {
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .legend-dot {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
 }
 
 .home-goals-stack {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .home-goal-row {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
 }
@@ -621,18 +621,18 @@ select:focus-visible {
 }
 
 .home-banner-pill {
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-radius: var(--r-chip);
   background: var(--accent-sage-soft);
   border: 1px solid var(--accent-sage);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
 }
 
 .home-workout-preview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
   gap: 10px;
 }
 
@@ -659,21 +659,21 @@ select:focus-visible {
 }
 
 .preview-num {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: var(--ink-primary);
   color: var(--bg-page);
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 800;
   flex-shrink: 0;
 }
 
 .preview-name {
   flex: 1;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -682,7 +682,7 @@ select:focus-visible {
 }
 
 .preview-meta {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-muted);
   flex-shrink: 0;
@@ -735,14 +735,14 @@ select:focus-visible {
 .day-row {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
   text-transform: uppercase;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .day-focus {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
@@ -750,16 +750,16 @@ select:focus-visible {
 }
 
 .day-equip {
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 600;
-  opacity: 0.78;
+  opacity: 0.85;
 }
 
 /* =====================================================================
  * PAGE 3: FOCUSED ACTIVE WORKOUT INTERFACE (Zero Clutter, 15-ft TV)
  * ===================================================================== */
 .progress-bar {
-  height: 62px;
+  height: 66px;
   padding: 0 18px;
   display: flex;
   align-items: center;
@@ -781,20 +781,20 @@ select:focus-visible {
 }
 
 .step-chip {
-  flex: 1 0 112px;
-  min-width: 112px;
-  height: 40px;
+  flex: 1 0 128px;
+  min-width: 128px;
+  height: 46px;
   border-radius: var(--r-chip);
   border: 1px solid var(--bg-hairline);
   background: var(--bg-stone);
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 0 10px;
+  padding: 0 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -827,14 +827,14 @@ select:focus-visible {
 }
 
 .step-check {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--btn-emerald);
   color: #ffffff;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   flex-shrink: 0;
 }
@@ -877,37 +877,37 @@ select:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--btn-blue);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
 }
 
 .badge-catchup {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--r-pill);
   background: var(--btn-coral);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
 }
 
 .badge-optional {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--r-pill);
   background: var(--accent-lavender);
   color: var(--ink-primary);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
 }
 
 .badge-done-today {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--r-pill);
   background: var(--btn-emerald);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
 }
 
@@ -934,8 +934,8 @@ select:focus-visible {
   align-items: center;
   background: var(--bg-stone);
   border-radius: var(--r-pill);
-  padding: 6px 14px;
-  font-size: 15px;
+  padding: 7px 16px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ink-primary);
 }
@@ -966,15 +966,15 @@ select:focus-visible {
 }
 
 .turn-mode {
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
   color: var(--ink-secondary);
 }
 
 .turn-timer {
-  font-size: 28px;
+  font-size: 34px;
   font-weight: 800;
   letter-spacing: -0.6px;
   color: var(--ink-primary);
@@ -992,9 +992,9 @@ select:focus-visible {
 
 .turn-badge {
   flex: 1;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   text-align: center;
   background: var(--bg-page);
@@ -1022,22 +1022,22 @@ select:focus-visible {
 }
 
 .turn-note {
-  font-size: 11.5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-secondary);
 }
 
 .rest-tweak-group {
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
 
 .tweak-btn {
-  padding: 3px 8px;
-  border-radius: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
   background: var(--bg-page);
   border: 1px solid var(--bg-hairline);
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--ink-primary);
 }
@@ -1080,17 +1080,18 @@ select:focus-visible {
 }
 
 .video-bar-strip {
-  padding: 8px 14px;
+  padding: 10px 14px;
   background: var(--bg-stone);
   border-top: 1px solid var(--bg-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .video-cue-pill {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -1106,9 +1107,9 @@ select:focus-visible {
 }
 
 .video-audio-pill {
-  padding: 4px 11px;
+  padding: 6px 14px;
   border-radius: var(--r-pill);
-  font-size: 11.5px;
+  font-size: 15px;
   font-weight: 800;
   border: 1px solid transparent;
   white-space: nowrap;
@@ -1142,7 +1143,7 @@ select:focus-visible {
 
 .warmup-solo-stage {
   flex: 1;
-  min-height: 250px;
+  min-height: 0;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -1176,15 +1177,16 @@ select:focus-visible {
   justify-content: space-between;
   gap: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .warmup-status-badge {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: var(--r-pill);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.4px;
   background: rgba(245, 158, 11, 0.2);
@@ -1209,20 +1211,20 @@ select:focus-visible {
 }
 
 .warmup-motion-label {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 700;
-  color: rgba(255, 253, 243, 0.9);
+  color: rgba(255, 253, 243, 0.92);
 }
 
 .warmup-canvas-wrap {
   position: relative;
-  flex: 1;
-  min-height: 220px;
+  flex: 1 1 auto;
+  min-height: 140px;
   width: 100%;
 }
 
 .warmup-canvas-tall {
-  min-height: 245px;
+  min-height: 140px;
 }
 
 .warmup-canvas-el {
@@ -1247,7 +1249,7 @@ select:focus-visible {
 }
 
 .warmup-pct-text {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   color: #fffdf3;
 }
@@ -1260,19 +1262,20 @@ select:focus-visible {
   padding: 9px 14px;
   background: rgba(255, 255, 255, 0.04);
   border-top: 1px solid rgba(255, 255, 255, 0.09);
+  flex-shrink: 0;
 }
 
 .warmup-phase-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: var(--r-pill);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 253, 243, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 253, 243, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .warmup-phase-pill.active {
@@ -1343,10 +1346,10 @@ select:focus-visible {
 }
 
 .muscle-view-label {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 800;
   text-transform: uppercase;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
 }
 
 .muscle-anatomy-svg {
@@ -1368,9 +1371,9 @@ select:focus-visible {
 }
 
 .muscle-target-pill {
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: var(--r-pill);
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 800;
   background: var(--bg-card);
   border: 1px solid var(--bg-hairline);
@@ -1397,23 +1400,23 @@ select:focus-visible {
 }
 
 .muscle-heading {
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
   color: var(--ink-secondary);
 }
 
 .muscle-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .muscle-tag {
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
 }
 
@@ -1431,11 +1434,11 @@ select:focus-visible {
   margin-top: auto;
   background: var(--bg-page);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 17px;
   font-weight: 800;
 }
 
@@ -1590,9 +1593,9 @@ select:focus-visible {
 }
 
 .music-drawer-head-actions .nav-step-btn {
-  height: 34px;
-  padding: 0 10px;
-  font-size: 12px;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
 .spotify-brand-chip {
@@ -1646,17 +1649,17 @@ select:focus-visible {
 .spotify-tier-badge {
   display: inline-block;
   align-self: flex-start;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: var(--r-pill);
   background: var(--btn-emerald);
   color: #ffffff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
 }
 
 .spotify-track-headline {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -1680,17 +1683,17 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
+  padding: 12px;
   border-radius: 14px;
   background: var(--bg-stone);
-  font-size: 12px;
+  font-size: 15px;
 }
 
 .spotify-redirect-code {
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 8px;
   background: var(--bg-page);
-  font-size: 11px;
+  font-size: 13px;
   word-break: break-all;
 }
 
@@ -1702,12 +1705,12 @@ select:focus-visible {
 .media-url-input {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  height: 42px;
   border-radius: 12px;
   border: 1px solid var(--bg-hairline);
   background: var(--bg-page);
   padding: 0 12px;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--ink-primary);
 }
 
@@ -1724,11 +1727,11 @@ select:focus-visible {
 }
 
 .queue-chip {
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: var(--r-pill);
   background: var(--bg-stone);
   border: 1px solid var(--bg-hairline);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink-secondary);
 }
@@ -1739,13 +1742,13 @@ select:focus-visible {
 }
 
 .music-status-line {
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--btn-blue);
 }
 
 .music-error-line {
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--btn-coral);
 }
@@ -1785,7 +1788,7 @@ select:focus-visible {
 }
 
 .track-title {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--ink-primary);
   display: block;
@@ -1795,7 +1798,7 @@ select:focus-visible {
 }
 
 .track-artist {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink-muted);
   display: block;
@@ -1858,8 +1861,8 @@ select:focus-visible {
 }
 
 .modal-desc {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 17px;
+  font-weight: 600;
   color: var(--ink-secondary);
   margin-top: 4px;
 }
@@ -1877,19 +1880,19 @@ select:focus-visible {
 }
 
 .modal-field label {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-secondary);
 }
 
 .modal-field input,
 .modal-field select {
-  height: 40px;
+  height: 44px;
   border-radius: 12px;
   border: 1px solid var(--bg-hairline);
   background: var(--bg-stone);
   padding: 0 12px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--ink-primary);
 }
@@ -1925,16 +1928,16 @@ select:focus-visible {
 }
 
 .modal-option span {
-  font-size: 13px;
+  font-size: 16px;
   color: var(--ink-secondary);
 }
 
 .modal-tag {
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: var(--r-pill);
   background: var(--ink-primary);
   color: var(--bg-page);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
 }
 
@@ -1969,11 +1972,11 @@ select:focus-visible {
 }
 
 .mini-pill-btn {
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: var(--r-pill);
   background: var(--bg-stone);
   border: 1px solid var(--bg-hairline);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-primary);
 }
@@ -1985,16 +1988,16 @@ select:focus-visible {
 }
 
 .conflict-badge {
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: var(--r-pill);
   background: var(--accent-sage);
   color: var(--ink-primary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
 }
 
 .partner-sub {
-  font-size: 12px;
+  font-size: 15px;
   color: var(--ink-secondary);
 }
 
@@ -2013,11 +2016,11 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  padding: 7px 16px;
   border-radius: var(--r-pill);
   background: var(--bg-stone);
   border: 1px solid var(--bg-hairline);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
 }
@@ -2032,12 +2035,12 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
-  padding: 4px 14px 4px 5px;
+  height: 46px;
+  padding: 4px 16px 4px 5px;
   border-radius: var(--r-pill);
   background: var(--bg-stone);
   border: 1.5px solid var(--bg-hairline);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-primary);
   transition: background 140ms ease, border-color 140ms ease;
@@ -2067,9 +2070,9 @@ select:focus-visible {
 }
 
 .mode-btn {
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--ink-secondary);
   transition: background 140ms ease, color 140ms ease;
@@ -2097,7 +2100,7 @@ select:focus-visible {
 }
 
 .stat-label {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
   text-transform: uppercase;
   color: var(--ink-muted);
@@ -2149,7 +2152,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
@@ -2177,13 +2180,13 @@ select:focus-visible {
 }
 
 .modal-opt-sub {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ink-secondary);
 }
 
 .panel-meta {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-secondary);
 }
@@ -2195,9 +2198,9 @@ select:focus-visible {
 }
 
 .legend-chip {
-  padding: 4px 11px;
+  padding: 5px 13px;
   border-radius: var(--r-pill);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   border: 1px solid var(--bg-hairline);
 }
@@ -2258,13 +2261,13 @@ select:focus-visible {
 }
 
 .cal-person-name {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 800;
   display: block;
 }
 
 .cal-person-goal {
-  font-size: 11px;
+  font-size: 14px;
   color: var(--ink-secondary);
 }
 
@@ -2276,7 +2279,7 @@ select:focus-visible {
 }
 
 .cal-weekdays span {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 800;
   text-align: center;
   color: var(--ink-muted);
@@ -2333,16 +2336,16 @@ select:focus-visible {
 }
 
 .cal-num {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.1;
 }
 
 .cal-tag {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ink-secondary);
-  line-height: 1;
+  line-height: 1.05;
 }
 
 .equip-specs-banner {
@@ -2353,7 +2356,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 13px;
+  font-size: 16px;
   color: var(--ink-secondary);
 }
 
@@ -2390,7 +2393,7 @@ select:focus-visible {
 }
 
 .partner-name {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
 }
 
@@ -2436,25 +2439,25 @@ select:focus-visible {
 }
 
 .celebration-kicker {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.6px;
   color: var(--btn-blue);
 }
 
 .celebration-title {
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
 }
 
 .celebration-sub {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--ink-secondary);
-  max-width: 520px;
+  max-width: 540px;
 }
 
 .celebration-metrics {
@@ -2479,14 +2482,14 @@ select:focus-visible {
 }
 
 .celebration-stat-label {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 800;
   text-transform: uppercase;
   color: var(--ink-muted);
 }
 
 .celebration-stat-val {
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 800;
   color: var(--ink-primary);
 }
@@ -2503,11 +2506,11 @@ select:focus-visible {
 }
 
 .feeling-btn {
-  padding: 12px 10px;
+  padding: 13px 12px;
   border-radius: 14px;
   background: var(--bg-stone);
   border: 1.5px solid var(--bg-hairline);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
 }
 
@@ -2746,11 +2749,11 @@ select:focus-visible {
 }
 
 .pin-feedback-slot {
-  min-height: 24px;
+  min-height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
 }
 
@@ -2823,12 +2826,12 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 8px 14px;
   border-radius: 999px;
   border: 1.5px solid var(--bg-hairline);
   background: var(--bg-sunken);
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;

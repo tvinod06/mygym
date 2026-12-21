@@ -133,15 +133,7 @@ export function PinLockScreen({
   return (
     <div ref={containerRef} className="tv-viewport pin-lock-viewport" data-tv-group="pin-lock">
       <div className="pin-lock-shell">
-        <div className="pin-lock-brand">
-          <span className="brand-dot" aria-hidden="true" />
-          <span className="pin-lock-kicker">HOME GYM TV · PRIVATE ACCESS</span>
-        </div>
-
-        <h1 className="pin-lock-title">Enter 4-Digit TV PIN</h1>
-        <p className="pin-lock-subtitle">
-          Use your TV remote number keys, D-Pad + OK, or tap the keypad below to unlock workouts &amp; profiles.
-        </p>
+        <h1 className="pin-lock-title">Enter 4-Digit PIN</h1>
 
         <div
           key={shakeKey}
@@ -169,14 +161,12 @@ export function PinLockScreen({
             <span className="pin-status-error">{errorMsg}</span>
           ) : expiredNotice ? (
             <span className="pin-status-error">
-              Session locked after 1 hour of inactivity. Enter PIN to resume.
+              Locked after 1 hr idle. Enter PIN to continue.
             </span>
           ) : offlineHint ? (
-            <span className="pin-status-hint">Waiting for backend connection to verify PIN.</span>
+            <span className="pin-status-hint">Waiting for backend connection...</span>
           ) : (
-            <span className="pin-status-hint">
-              Stays unlocked across reloads · locks after 1 hour of inactivity
-            </span>
+            <span className="pin-status-hint">Auto-locks after 1 hr idle</span>
           )}
         </div>
 

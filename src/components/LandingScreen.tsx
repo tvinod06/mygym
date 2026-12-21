@@ -31,23 +31,22 @@ export function LandingScreen({
     <div className="tv-screen tv-landing-screen" aria-label="MyGym TV Landing">
       <header className="top-bar">
         <div className="streak-group">
-          <div className="brand-badge">MyGym TV</div>
           <div className="streak-pill">
             <div className="streak-icon" aria-hidden="true">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2c.5 3.5-2 5.5-2 8.5 0 1.4 1 2.5 2.3 2.5 1.7 0 2.7-1.5 2.7-3.2 2.4 1.8 4 4.4 4 7.2A7 7 0 0 1 5 17c0-4.2 3.1-7.8 7-15z" />
               </svg>
             </div>
             <div className="streak-meta">
-              <span className="streak-label">Daily Streak</span>
-              <span className="streak-val">{bestDailyStreak} Days</span>
+              <span className="streak-label">Daily</span>
+              <span className="streak-val">{bestDailyStreak}d</span>
             </div>
           </div>
           <div className="streak-pill">
             <div className="streak-icon" aria-hidden="true">
               <svg
-                width="13"
-                height="13"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -62,8 +61,8 @@ export function LandingScreen({
               </svg>
             </div>
             <div className="streak-meta">
-              <span className="streak-label">Weekly Streak</span>
-              <span className="streak-val">{bestWeeklyStreak} Wks</span>
+              <span className="streak-label">Weekly</span>
+              <span className="streak-val">{bestWeeklyStreak}w</span>
             </div>
           </div>
         </div>
@@ -75,11 +74,11 @@ export function LandingScreen({
 
         <div className="profile-group">
           <button type="button" className="nav-step-btn" onClick={onOpenProfiles}>
-            Edit Profiles
+            Profiles
           </button>
           {onLockPin && (
             <button type="button" className="nav-step-btn" onClick={onLockPin}>
-              Lock TV
+              Lock
             </button>
           )}
         </div>
@@ -88,15 +87,11 @@ export function LandingScreen({
       <main className="landing-main">
         <div className="landing-badge-row">
           <span className="day-kicker">
-            Up Next: Day {nextDay.dayNumber} · {nextDay.shortTitle}
+            Up Next · Day {nextDay.dayNumber}: {nextDay.shortTitle}
           </span>
-          <span className="spec-pill">{nextDay.exercises.length} Workouts · ~{nextDay.estimatedMinutes} min</span>
         </div>
 
         <h1 className="landing-title">Who is training right now?</h1>
-        <p className="landing-subtitle">
-          Pick who is working out today to open your home gym hub and start today&apos;s session.
-        </p>
 
         <div className="landing-choice-grid" role="group" aria-label="Choose who is training">
           <button
@@ -109,14 +104,10 @@ export function LandingScreen({
               <img src={me.avatarUrl} alt={me.name} />
               <img src={wife.avatarUrl} alt={wife.name} />
             </div>
-            <span className="landing-card-kicker">Shared Session</span>
             <strong className="landing-card-title">
-              Together ({me.name} &amp; {wife.name})
+              {me.name} &amp; {wife.name}
             </strong>
-            <span className="landing-card-desc">
-              Train the same workout side by side and rotate turns during the rest timer.
-            </span>
-            <span className="landing-card-cta cta-emerald">Select Together →</span>
+            <span className="landing-card-desc">Together · Alternate on rest</span>
           </button>
 
           <button
@@ -127,14 +118,12 @@ export function LandingScreen({
             <div className="landing-avatar-single">
               <img src={me.avatarUrl} alt={me.name} />
             </div>
-            <span className="landing-card-kicker">{me.goalTitle}</span>
-            <strong className="landing-card-title">{me.name} Only</strong>
+            <strong className="landing-card-title">{me.name}</strong>
             <span className="landing-card-desc">
               {me.goalMode === 'lose_weight'
-                ? `${me.currentWeightKg} kg → ${me.targetWeightKg} kg target · Rolling Day ${me.programCursor + 1}`
-                : `${me.goalTitle} · Rolling Day ${me.programCursor + 1}`}
+                ? `${me.currentWeightKg} → ${me.targetWeightKg} kg · Day ${me.programCursor + 1}`
+                : `${me.goalTitle} · Day ${me.programCursor + 1}`}
             </span>
-            <span className="landing-card-cta cta-blue">Select {me.name} →</span>
           </button>
 
           <button
@@ -145,12 +134,10 @@ export function LandingScreen({
             <div className="landing-avatar-single">
               <img src={wife.avatarUrl} alt={wife.name} />
             </div>
-            <span className="landing-card-kicker">{wife.goalTitle}</span>
-            <strong className="landing-card-title">{wife.name} Only</strong>
+            <strong className="landing-card-title">{wife.name}</strong>
             <span className="landing-card-desc">
-              {wife.goalTitle} · {wife.weeklyTargetDays} days/week pace · Day {wife.programCursor + 1}
+              {wife.goalTitle} · Day {wife.programCursor + 1}
             </span>
-            <span className="landing-card-cta cta-amber">Select {wife.name} →</span>
           </button>
         </div>
       </main>

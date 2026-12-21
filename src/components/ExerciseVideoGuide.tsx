@@ -314,21 +314,13 @@ export function ExerciseVideoGuide({
               }
             >
               {spotifyPlaying
-                ? 'Auto-Muted (Spotify Playing)'
+                ? 'Spotify Duck'
                 : autoplayNeedsTap
-                  ? 'Tap for Video Audio'
+                  ? 'Tap Audio'
                   : manualMuted
-                    ? 'Video Muted'
+                    ? 'Muted'
                     : 'Audio On'}
             </button>
-            <a
-              className="video-yt-link"
-              href={`https://www.youtube.com/watch?v=${videoId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open on YouTube ↗
-            </a>
           </div>
         </div>
       </div>

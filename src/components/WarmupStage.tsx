@@ -426,7 +426,6 @@ export function WarmupStage({
 
         <div className="video-bar-strip">
           <span className="video-cue-pill">{activeMeta.cue}</span>
-          <span className="video-audio-pill audible">All {sequence.length} Moves Combined</span>
         </div>
       </div>
     </div>
