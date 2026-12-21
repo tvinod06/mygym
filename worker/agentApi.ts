@@ -392,7 +392,7 @@ export function applyCompleteWorkout(
 // --- Voice-through-Muse workout commands (next exercise etc.) ---
 export const AGENT_COMMANDS = [
   'next-exercise', 'prev-exercise', 'set-done', 'skip-exercise',
-  'pause-timer', 'resume-timer', 'add-rest-seconds', 'start-rest',
+  'pause-timer', 'resume-timer', 'add-rest-seconds', 'start-rest', 'start-set',
 ] as const;
 export type AgentCommandAction = (typeof AGENT_COMMANDS)[number];
 
@@ -434,6 +434,11 @@ export function validateCommand(body: unknown) {
  * restLeft/demoLeft/workElapsed/inWarmup, but not timerRunning — pause/
  * resume persist server-side and may not flip the on-screen timer until
  * a UI change applies it.
+ * TV set semantics: during timerPhase 'rest', currentSet is the last
+ * COMPLETED set; rest-end (advanceAfterRest) starts currentSet+1, or the
+ * next exercise when currentSet >= setsCount. set-done therefore keeps
+ * currentSet unchanged when entering rest — incrementing here would
+ * double-count and skip a set on rest-end.
  */
 export function applyCommand<T extends CheckpointLike>(
   cp: T,
@@ -482,7 +487,8 @@ export function applyCommand<T extends CheckpointLike>(
     case 'set-done': {
       const set = Math.max(1, Math.trunc(cp.currentSet) || 1);
       if (set < setsTotal) {
-        next.currentSet = set + 1;
+        // Keep currentSet = completed set; TV rest-end advances to set+1.
+        next.currentSet = set;
         next.inWarmup = false;
         next.timerPhase = 'rest';
         next.restLeft = next.restDuration > 0 ? next.restDuration : (cur?.restSeconds ?? 60);
@@ -520,6 +526,15 @@ export function applyCommand<T extends CheckpointLike>(
       next.restLeft = Math.min(3600, Math.max(0, secs));
       next.restDuration = next.restLeft;
       next.timerRunning = true;
+      break;
+    }
+    case 'start-set': {
+      // End rest now; TV advanceAfterRest starts currentSet+1 (or next
+      // exercise after the final set). No-op outside rest phase.
+      if (cp.timerPhase !== 'rest') { changed = false; break; }
+      next.restLeft = 0;
+      next.timerRunning = true;
+      changed = cp.restLeft !== 0 || cp.timerRunning !== true;
       break;
     }
   }
