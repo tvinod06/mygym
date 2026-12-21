@@ -269,6 +269,126 @@ export function applyAdjust(profiles: Rec[], adj: { action: string; profileId?: 
   return { profiles: next, changed };
 }
 
+// ---- complete-workout (mirrors TV completeWorkoutDayForProfiles) ----
+export interface CompleteWorkoutInput {
+  profileIds: string[];
+  dayIndex?: number;
+  dateISO: string;
+  feeling?: 'easy' | 'just_right' | 'tough';
+  note?: string;
+}
+
+const denverDateISO = (now: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(now);
+
+export function validateCompleteWorkout(body: unknown, now: Date = new Date()): Validation<CompleteWorkoutInput> {
+  const b = rec(body);
+  if (!b) return { ok: false, error: 'body must be an object' };
+  const rawIds = arr(b.profileIds).map(str).filter((x): x is string => x !== null);
+  const profileIds = [...new Set(rawIds)];
+  if (!Array.isArray(b.profileIds) || profileIds.length === 0 || profileIds.length !== b.profileIds.length) {
+    return { ok: false, error: 'profileIds must be a non-empty array of profile ids' };
+  }
+  let dayIndex: number | undefined;
+  if (b.dayIndex !== undefined) {
+    const d = num(b.dayIndex);
+    if (d === null || !Number.isInteger(d) || d < 0 || d >= FIVE_DAY_PROGRAM.length) {
+      return { ok: false, error: `dayIndex must be integer 0-${FIVE_DAY_PROGRAM.length - 1}` };
+    }
+    dayIndex = d;
+  }
+  const dateISO = str(b.dateISO) ?? denverDateISO(now);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO);
+  if (!m || dstr(Date.UTC(+m[1], +m[2] - 1, +m[3])) !== dateISO) {
+    return { ok: false, error: 'dateISO must be a valid YYYY-MM-DD date' };
+  }
+  let feeling: CompleteWorkoutInput['feeling'];
+  if (b.feeling !== undefined) {
+    const f = str(b.feeling);
+    if (!f || !['easy', 'just_right', 'tough'].includes(f)) {
+      return { ok: false, error: "feeling must be 'easy'|'just_right'|'tough'" };
+    }
+    feeling = f as CompleteWorkoutInput['feeling'];
+  }
+  const note = typeof b.note === 'string' && b.note.trim() ? b.note.trim() : undefined;
+  return { ok: true, value: { profileIds, dayIndex, dateISO, feeling, note } };
+}
+
+// Same ACSM estimate as src/lib/workoutEngine.ts estimateDayCalories.
+function estimateDayCalories(day: (typeof FIVE_DAY_PROGRAM)[number], weightKg: number, profileId: string): number {
+  const kcal = (met: number, mins: number) =>
+    Math.round(((met * 3.5 * Math.max(35, weightKg)) / 200) * Math.max(0, mins));
+  return day.exercises.reduce((sum, ex) => {
+    const met = profileId === 'me' ? ex.partnerA.met : profileId === 'wife' ? ex.partnerB.met : ex.met;
+    const activeMins = (ex.setsCount * ex.workSeconds) / 60;
+    const restMins = (ex.setsCount * ex.restSeconds) / 60;
+    return sum + kcal(met, activeMins + 1.5) + kcal(1.8, restMins);
+  }, 0);
+}
+
+export interface CompleteWorkoutResult {
+  profileId: string;
+  alreadyCompleted: boolean;
+  programCursor: number;
+  entry: Rec;
+}
+
+/**
+ * Apply a workout completion to a profiles array (pure).
+ * Mirrors TV semantics: same-date history entry is replaced, cursor advances
+ * to (dayIndex+1)%coreCount only on a fresh completion of a non-optional day.
+ * Backfill guard: if the cursor already sits at that next index (e.g. it was
+ * moved by set-next-day before the completion was recorded), it stays put —
+ * and an idempotent re-post never moves it again.
+ */
+export function applyCompleteWorkout(
+  profiles: Rec[],
+  input: CompleteWorkoutInput,
+  defaultDayIndex: number,
+): { profiles: Rec[]; results: CompleteWorkoutResult[]; unknownProfileIds: string[]; dayIndex: number } {
+  const dayIndex = input.dayIndex ?? defaultDayIndex;
+  const day = FIVE_DAY_PROGRAM[dayIndex] ?? FIVE_DAY_PROGRAM[0];
+  const coreCount = Math.max(1, FIVE_DAY_PROGRAM.filter((d) => !d.isOptional).length);
+  const nextCursor = (dayIndex + 1) % coreCount;
+  const known = new Set(profiles.map((p) => str(p.id)).filter(Boolean));
+  const unknownProfileIds = input.profileIds.filter((id) => !known.has(id));
+  const targets = new Set(input.profileIds);
+  const results: CompleteWorkoutResult[] = [];
+
+  const next = profiles.map((p) => {
+    const id = str(p.id);
+    if (!id || !targets.has(id)) return p;
+    const history = arr(p.history).map(rec).filter((h): h is Rec => h !== null);
+    const existing = history.find(
+      (h) => str(h.dateISO) === input.dateISO && str(h.type) === 'completed' && num(h.dayNumber) === day.dayNumber,
+    );
+    const entry: Rec = {
+      id: (existing && str(existing.id)) || `done-${input.dateISO}-${id}-agent`,
+      dateISO: input.dateISO,
+      type: 'completed',
+      dayNumber: day.dayNumber,
+      dayTitle: day.shortTitle,
+      durationMinutes: day.estimatedMinutes,
+      caloriesBurned: estimateDayCalories(day, num(p.currentWeightKg) ?? 70, id),
+      ...(input.feeling ?? (existing ? str(existing.feeling) : null)
+        ? { feeling: input.feeling ?? str(existing!.feeling) }
+        : {}),
+      ...(input.note ?? (existing ? str(existing.note) : null)
+        ? { note: input.note ?? str(existing!.note) }
+        : {}),
+    };
+    const cursor = num(p.programCursor) ?? 0;
+    const programCursor = existing || day.isOptional || cursor === nextCursor ? cursor : nextCursor;
+    results.push({ profileId: id, alreadyCompleted: Boolean(existing), programCursor, entry });
+    return {
+      ...p,
+      programCursor,
+      history: [...history.filter((h) => str(h.dateISO) !== input.dateISO), entry],
+    };
+  });
+  return { profiles: next, results, unknownProfileIds, dayIndex };
+}
+
 // --- Voice-through-Muse workout commands (next exercise etc.) ---
 export const AGENT_COMMANDS = [
   'next-exercise', 'prev-exercise', 'set-done', 'skip-exercise',

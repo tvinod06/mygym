@@ -78,6 +78,14 @@ state handling, no UI change).
 - `POST /api/agent/adjust` `{action:'rest-day'|'skip-day'|'set-next-day',
   profileId?, dayIndex?}` — rest/skip recorded in history (note "via Muse"),
   cursor moves are reversible via `set-next-day`. Broadcasts realtime.
+- `POST /api/agent/complete-workout` `{profileIds, dayIndex?, dateISO?,
+  feeling?, note?}` — records a completed workout in each profile's history
+  (same entry shape and calorie estimate as the TV completion flow),
+  replacing any same-date entry, and advances each program cursor to the
+  next day. `dayIndex` defaults to the current program index, `dateISO` to
+  today (America/Denver). Idempotent: re-posting the same date/day does not
+  duplicate history or move the cursor again, and a backfill whose cursor
+  already advanced leaves the cursor put. Broadcasts realtime.
 
 Responses never include Spotify/media config or tokens.
 
