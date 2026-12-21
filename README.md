@@ -46,3 +46,35 @@ npm run deploy:dry-run
    npm run deploy
    ```
 3. For GitHub Actions CI/CD, add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to your GitHub repository secrets.
+
+## Agent API (Muse integration)
+
+`GET /api/agent/summary` returns a compact, read-only JSON summary for an
+external agent (Muse): per-profile goal, current/target weight, last workout
+date, workouts in the last 7/28 days, latest weigh-in and 28-day weigh-in
+trend, plus the active-training/next-program index and exercise-log count for
+the last 7 days. It never includes Spotify/media config or tokens.
+
+The endpoint is protected by a Bearer token from the `AGENT_TOKEN` Worker
+secret. If the secret is not set, it returns
+`503 {"error":"agent api not configured"}`; a missing/wrong token returns
+`401`.
+
+Set the secret once (pick a long random value; do not commit it):
+
+```bash
+npx wrangler secret put AGENT_TOKEN
+```
+
+Then call it with that token:
+
+```bash
+curl -H "Authorization: Bearer <AGENT_TOKEN>" \
+  https://mygym.teppala.com/api/agent/summary
+```
+
+> Note: the pre-existing `/api/state`, `/api/checkpoint`, `/api/exercise-log`
+> and `/api/spotify/*` routes are **not** locked yet — the TV UI calls them
+> without credentials, and embedding a token in frontend JS would not be
+> security. Locking them is a follow-up via Cloudflare Access or a PIN flow,
+> which requires a UI change.

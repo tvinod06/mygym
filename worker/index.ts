@@ -1,4 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
+import { buildAgentSummary, timingSafeEqual } from './agentSummary';
+
+// Secret set via `wrangler secret put AGENT_TOKEN` (see README "Agent API").
+// Declared here so the generated worker-configuration.d.ts stays untouched;
+// interface merging adds it to the global Env type.
+declare global {
+  interface Env {
+    AGENT_TOKEN?: string;
+  }
+}
 
 export interface ActiveTrainingCheckpoint {
   sessionChosen: boolean;
@@ -1075,6 +1085,35 @@ export default {
           timestamp: new Date().toISOString(),
         }),
       );
+    }
+
+    // Token-protected, read-only summary for Muse (Phase 1 integration).
+    // NOTE: the existing /api/* routes below are intentionally NOT locked in
+    // this change — the TV UI calls them without credentials, and embedding a
+    // token in frontend JS would not be security. Locking them needs
+    // Cloudflare Access or a PIN flow (follow-up, requires a UI change).
+    if (url.pathname === '/api/agent/summary') {
+      if (request.method !== 'GET') {
+        return withCors(Response.json({ error: 'Method not allowed' }, { status: 405 }));
+      }
+      const expected = env.AGENT_TOKEN?.trim();
+      if (!expected) {
+        return withCors(
+          Response.json({ error: 'agent api not configured' }, { status: 503 }),
+        );
+      }
+      const auth = request.headers.get('Authorization') ?? '';
+      const presented = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
+      if (!presented || !timingSafeEqual(presented, expected)) {
+        const res = withCors(Response.json({ error: 'unauthorized' }, { status: 401 }));
+        res.headers.set('Cache-Control', 'no-store');
+        return res;
+      }
+      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+      const state = await stub.getHouseholdState();
+      const res = withCors(Response.json(buildAgentSummary(state)));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
     }
 
     if (url.pathname === '/api/ws') {
