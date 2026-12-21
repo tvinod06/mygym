@@ -68,9 +68,13 @@ state handling, no UI change).
 - `POST /api/agent/command` `{action, seconds?}` — voice workout control
   within the current day: `next-exercise` / `prev-exercise` /
   `skip-exercise` (clamped to the day's exercise count, set resets to 1),
-  `set-done` (next set + rest, or next exercise when sets complete),
-  `pause-timer` / `resume-timer`, `add-rest-seconds` (default +15),
-  `start-rest` (default: current rest duration). Broadcasts full state
+  `set-done` (completes the current set and starts rest, or moves to the
+  next exercise when the final set completes), `start-set` (ends rest now
+  so the next set starts; no-op outside rest), `pause-timer` /
+  `resume-timer`, `add-rest-seconds` (default +15), `start-rest` (default:
+  current rest duration). Set semantics mirror the TV: during rest,
+  `currentSet` is the last completed set, and rest-end starts
+  `currentSet + 1` — so `set-done` does not increment the set. Broadcasts full state
   over WebSocket; TV applies exercise/set/phase/rest realtime. Note: TV
   does not currently apply `timerRunning` from cloud state, so pause/
   resume persist server-side but may not flip the on-screen timer until

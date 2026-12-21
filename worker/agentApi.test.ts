@@ -110,14 +110,45 @@ describe('agent command (voice next exercise)', () => {
     expect(applyCommand({ ...cp, exerciseIdx: 2 }, { action: 'prev-exercise' }).checkpoint.exerciseIdx).toBe(1);
     expect(applyCommand(cp, { action: 'prev-exercise' }).changed).toBe(false);
   });
-  it('set-done increments set + starts rest, then moves exercise at sets end', () => {
+  it('set-done keeps completed set + starts rest (TV rest-end advances)', () => {
+    // Day 5 exercise 0 has 4 sets. During rest currentSet = completed set;
+    // incrementing here double-counted and skipped a set on rest-end.
     const r = applyCommand({ ...cp, currentSet: 1 }, { action: 'set-done' });
-    expect(r.checkpoint.currentSet).toBe(2);
+    expect(r.checkpoint.currentSet).toBe(1);
     expect(r.checkpoint.timerPhase).toBe('rest');
     expect(r.checkpoint.restLeft).toBeGreaterThan(0);
-    const done = applyCommand({ ...cp, currentSet: 99 }, { action: 'set-done' });
+    expect(r.checkpoint.timerRunning).toBe(true);
+    const third = applyCommand({ ...cp, currentSet: 3 }, { action: 'set-done' });
+    expect(third.checkpoint.currentSet).toBe(3);
+    expect(third.checkpoint.exerciseIdx).toBe(0);
+    expect(third.checkpoint.timerPhase).toBe('rest');
+  });
+  it('set-done on final set moves to next exercise set 1', () => {
+    const done = applyCommand({ ...cp, currentSet: 4 }, { action: 'set-done' });
     expect(done.checkpoint.exerciseIdx).toBe(1);
     expect(done.checkpoint.currentSet).toBe(1);
+    expect(done.checkpoint.timerPhase).toBe('work');
+    const over = applyCommand({ ...cp, currentSet: 99 }, { action: 'set-done' });
+    expect(over.checkpoint.exerciseIdx).toBe(1);
+    expect(over.checkpoint.currentSet).toBe(1);
+  });
+  it('set-done on last exercise final set is atEnd, timer stopped', () => {
+    const last = applyCommand(
+      { ...cp, exerciseIdx: 99, currentSet: 99 }, { action: 'set-done' });
+    expect(last.atEnd).toBe(true);
+    expect(last.checkpoint.timerRunning).toBe(false);
+  });
+  it('start-set ends rest immediately, no-op in work phase', () => {
+    const resting = { ...cp, currentSet: 2, timerPhase: 'rest' as const, restLeft: 60 };
+    const r = applyCommand(resting, { action: 'start-set' });
+    expect(r.changed).toBe(true);
+    expect(r.checkpoint.restLeft).toBe(0);
+    expect(r.checkpoint.currentSet).toBe(2); // TV advanceAfterRest -> set 3
+    expect(r.checkpoint.timerRunning).toBe(true);
+    const work = applyCommand(cp, { action: 'start-set' });
+    expect(work.changed).toBe(false);
+    expect(work.checkpoint.currentSet).toBe(cp.currentSet);
+    expect(work.checkpoint.timerPhase).toBe('work');
   });
   it('pause/resume/add-rest/start-rest', () => {
     expect(applyCommand(cp, { action: 'pause-timer' }).checkpoint.timerRunning).toBe(false);
@@ -131,6 +162,7 @@ describe('agent command (voice next exercise)', () => {
   });
   it('validates action and seconds', () => {
     expect(validateCommand({ action: 'next-exercise' }).ok).toBe(true);
+    expect(validateCommand({ action: 'start-set' }).ok).toBe(true);
     expect(validateCommand({ action: 'bogus' }).ok).toBe(false);
     expect(validateCommand({ action: 'add-rest-seconds', seconds: 9999 }).ok).toBe(false);
     expect(validateCommand(null).ok).toBe(false);
