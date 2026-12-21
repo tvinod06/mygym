@@ -1,6 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
-import { sanitizeMediaConfig } from './cloudSync';
+import {
+  TAB_CLIENT_NONCE,
+  getSessionHeaders,
+  sanitizeMediaConfig,
+} from './cloudSync';
+import { SILENT_KEEPAWAKE_MP4_DATA_URI } from './wakeLock';
 import {
   auditFullBodyMuscleCoverage,
   buildDay6Queue,
@@ -195,5 +202,33 @@ describe('workoutEngine', () => {
       }
     }
     expect(exerciseCount).toBe(36);
+  });
+
+  it('keeps PIN verification strictly server-side and generates valid keepawake MP4 & tab nonce', () => {
+    const clientFiles = [
+      resolve(process.cwd(), 'src/App.tsx'),
+      resolve(process.cwd(), 'src/components/PinLockScreen.tsx'),
+      resolve(process.cwd(), 'src/lib/cloudSync.ts'),
+    ];
+    const forbiddenPinLiteral = ['2', '5', '5', '4'].join('');
+    for (const file of clientFiles) {
+      const contents = readFileSync(file, 'utf-8');
+      expect(contents).not.toContain(forbiddenPinLiteral);
+    }
+
+    expect(TAB_CLIENT_NONCE.length).toBeGreaterThan(6);
+    expect(getSessionHeaders({ 'Content-Type': 'application/json' })['Content-Type']).toBe(
+      'application/json',
+    );
+
+    const b64 = SILENT_KEEPAWAKE_MP4_DATA_URI.replace(/^data:video\/mp4;base64,/, '');
+    const decoded = Buffer.from(b64, 'base64');
+    expect(decoded.length).toBeGreaterThan(500);
+    const ascii = decoded.toString('latin1');
+    expect(ascii).toContain('ftypisom');
+    expect(ascii).toContain('moov');
+    expect(ascii).toContain('avc1');
+    expect(ascii).toContain('avcC');
+    expect(ascii).toContain('mdat');
   });
 });

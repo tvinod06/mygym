@@ -9,6 +9,10 @@ declare global {
   interface Window {
     tizen?: {
       tvinputdevice?: TizenTvInputDeviceApi;
+      power?: {
+        request?: (resource: 'SCREEN' | 'CPU', state: 'SCREEN_NORMAL' | 'SCREEN_DIM' | 'CPU_AWAKE') => void;
+        release?: (resource: 'SCREEN' | 'CPU') => void;
+      };
       application?: {
         getCurrentApplication?: () => { exit?: () => void };
       };
@@ -17,6 +21,16 @@ declare global {
 }
 
 const TIZEN_HW_KEYS = [
+  '0',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
   'MediaPlayPause',
   'MediaPlay',
   'MediaPause',

@@ -80,7 +80,131 @@ export interface HouseholdCloudState {
   activeTraining: ActiveTrainingCheckpoint;
   mediaConfig: MediaConfigState;
   exerciseLogs: ExerciseCompletionLog[];
+  clientNonce?: string;
   updatedAt: string;
+}
+
+export const TAB_CLIENT_NONCE =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
+const PIN_SESSION_STORAGE_KEY = 'mygym_pin_session_v1';
+
+export function getPinSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(PIN_SESSION_STORAGE_KEY)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setPinSessionToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(PIN_SESSION_STORAGE_KEY, token);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearPinSessionToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PIN_SESSION_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getSessionHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getPinSessionToken();
+  return token ? { ...extra, 'X-MyGym-Session': token } : { ...extra };
+}
+
+export async function fetchPinAuthStatus(
+  householdId = 'default-home',
+): Promise<{ authenticated: boolean; pinRequired: boolean; offline?: boolean }> {
+  try {
+    const base = getApiBaseUrl();
+    const res = await fetch(
+      `${base}/api/auth/status?household=${encodeURIComponent(householdId)}`,
+      {
+        headers: getSessionHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) {
+      return { authenticated: false, pinRequired: true };
+    }
+    const data = (await res.json()) as { authenticated?: boolean; pinRequired?: boolean };
+    return {
+      authenticated: Boolean(data.authenticated),
+      pinRequired: data.pinRequired !== false,
+    };
+  } catch {
+    return { authenticated: false, pinRequired: true, offline: true };
+  }
+}
+
+export async function verifyAppPin(
+  pin: string,
+  householdId = 'default-home',
+): Promise<{
+  ok: boolean;
+  sessionToken?: string;
+  error?: string;
+  retryAfterSeconds?: number;
+}> {
+  try {
+    const base = getApiBaseUrl();
+    const res = await fetch(
+      `${base}/api/auth/pin?household=${encodeURIComponent(householdId)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ pin }),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      sessionToken?: string;
+      error?: string;
+      retryAfterSeconds?: number;
+    };
+    if (!res.ok || !data.ok || !data.sessionToken) {
+      return {
+        ok: false,
+        error: data.error || 'Incorrect PIN. Please try again.',
+        retryAfterSeconds: data.retryAfterSeconds,
+      };
+    }
+    setPinSessionToken(data.sessionToken);
+    return { ok: true, sessionToken: data.sessionToken };
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to reach server to verify PIN.',
+    };
+  }
+}
+
+export async function logoutAppPin(householdId = 'default-home'): Promise<void> {
+  const token = getPinSessionToken();
+  clearPinSessionToken();
+  try {
+    const base = getApiBaseUrl();
+    await fetch(`${base}/api/auth/logout?household=${encodeURIComponent(householdId)}`, {
+      method: 'POST',
+      headers: token ? { 'X-MyGym-Session': token } : undefined,
+      credentials: 'include',
+    });
+  } catch {
+    // ignore network error on lock
+  }
 }
 
 export function getApiBaseUrl(): string {
@@ -103,13 +227,15 @@ export function getApiBaseUrl(): string {
 
 export function getWebSocketUrl(householdId: string): string | null {
   const base = getApiBaseUrl();
+  const token = getPinSessionToken();
+  const sessionSuffix = token ? `&session=${encodeURIComponent(token)}` : '';
   if (base) {
     const wsBase = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
-    return `${wsBase}/api/ws?household=${encodeURIComponent(householdId)}`;
+    return `${wsBase}/api/ws?household=${encodeURIComponent(householdId)}${sessionSuffix}`;
   }
   if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}/api/ws?household=${encodeURIComponent(householdId)}`;
+    return `${proto}//${window.location.host}/api/ws?household=${encodeURIComponent(householdId)}${sessionSuffix}`;
   }
   return null;
 }
@@ -121,7 +247,11 @@ export async function fetchCloudHouseholdState(
     const base = getApiBaseUrl();
     const res = await fetch(
       `${base}/api/state?household=${encodeURIComponent(householdId)}`,
-      { cache: 'no-store' },
+      {
+        headers: getSessionHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+      },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { exists: boolean; state: HouseholdCloudState | null };
@@ -139,13 +269,15 @@ export async function pushCloudHouseholdState(
     const base = getApiBaseUrl();
     const sanitizedState: HouseholdCloudState = {
       ...state,
+      clientNonce: state.clientNonce ?? TAB_CLIENT_NONCE,
       mediaConfig: sanitizeMediaConfig(state.mediaConfig),
     };
     const res = await fetch(
       `${base}/api/state?household=${encodeURIComponent(householdId)}`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify(sanitizedState),
       },
     );
@@ -164,7 +296,8 @@ export function pushTrainingCheckpoint(
     const base = getApiBaseUrl();
     void fetch(`${base}/api/checkpoint?household=${encodeURIComponent(householdId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify(checkpoint),
       keepalive,
     });
@@ -181,7 +314,8 @@ export async function pushExerciseCompletionLog(
     const base = getApiBaseUrl();
     const res = await fetch(`${base}/api/exercise-log?household=${encodeURIComponent(householdId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify(log),
     });
     return res.ok;

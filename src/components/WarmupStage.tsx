@@ -41,6 +41,7 @@ function drawWarmupFrame(
   h: number,
   kind: WarmupAnimationKind,
   phase: number,
+  haloGrad: CanvasGradient | null,
   opacity = 1,
 ): void {
   ctx.clearRect(0, 0, w, h);
@@ -53,11 +54,8 @@ function drawWarmupFrame(
   ctx.translate(w * 0.5, h * 0.49);
   ctx.scale(scale, scale);
 
-  // Illuminated floor glow under centered figure
-  const haloGrad = ctx.createRadialGradient(0, 88, 12, 0, 88, 170);
-  haloGrad.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
-  haloGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
-  ctx.fillStyle = haloGrad;
+  // Illuminated floor glow under centered figure (cached gradient)
+  ctx.fillStyle = haloGrad ?? 'rgba(16, 185, 129, 0.16)';
   ctx.beginPath();
   ctx.ellipse(0, 88, 170, 28, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -303,14 +301,19 @@ export function WarmupStage({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    let cachedHalo: CanvasGradient | null = null;
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, rect.width * dpr);
-      canvas.height = Math.max(1, rect.height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Keep TV canvas at 1x resolution to minimize VRAM and software blit pressure
+      canvas.width = Math.max(1, Math.round(rect.width));
+      canvas.height = Math.max(1, Math.round(rect.height));
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const g = ctx.createRadialGradient(0, 88, 12, 0, 88, 170);
+      g.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
+      g.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      cachedHalo = g;
     };
     resize();
 
@@ -319,20 +322,24 @@ export function WarmupStage({
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     let raf = 0;
-    const tick = () => {
-      phaseRef.current += timerRunning ? 0.055 : 0.032;
-      drawWarmupFrame(
-        ctx,
-        canvas.clientWidth,
-        canvas.clientHeight,
-        activeKind,
-        phaseRef.current,
-      );
-      if (!prefersReduced) {
-        raf = requestAnimationFrame(tick);
+    let lastDrawTime = 0;
+    const frameIntervalMs = 50; // ~20fps smooth stick-figure motion with 3x less GPU/CPU work
+
+    // Paint initial frame immediately
+    drawWarmupFrame(ctx, canvas.width, canvas.height, activeKind, phaseRef.current, cachedHalo);
+
+    const tick = (now: number) => {
+      if (prefersReduced) return;
+      if (!document.hidden && now - lastDrawTime >= frameIntervalMs) {
+        lastDrawTime = now;
+        phaseRef.current += timerRunning ? 0.14 : 0.08;
+        drawWarmupFrame(ctx, canvas.width, canvas.height, activeKind, phaseRef.current, cachedHalo);
       }
+      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    if (!prefersReduced) {
+      raf = requestAnimationFrame(tick);
+    }
     window.addEventListener('resize', resize);
 
     return () => {

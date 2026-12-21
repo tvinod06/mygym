@@ -6,6 +6,7 @@ import { LandingScreen } from './components/LandingScreen';
 import { LogWorkoutWeightsModal } from './components/LogWorkoutWeightsModal';
 import { MediaHub } from './components/MediaHub';
 import { MuscleCoverageModal } from './components/MuscleCoverageModal';
+import { PinLockScreen } from './components/PinLockScreen';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { RestSkipModal } from './components/RestSkipModal';
 import { WarmupStage } from './components/WarmupStage';
@@ -13,8 +14,11 @@ import { WeightCheckinModal } from './components/WeightCheckinModal';
 import { WorkoutFeedbackModal } from './components/WorkoutFeedbackModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
 import {
+  TAB_CLIENT_NONCE,
   fetchCloudHouseholdState,
+  fetchPinAuthStatus,
   getWebSocketUrl,
+  logoutAppPin,
   pushCloudHouseholdState,
   pushExerciseCompletionLog,
   pushTrainingCheckpoint,
@@ -35,6 +39,7 @@ import {
   hydrateSpotifyFromBackend,
   type SpotifyBackendStatus,
 } from './lib/spotifyAuth';
+import { useTvScreenWakeLock } from './lib/wakeLock';
 import {
   getHouseholdId,
   loadPersistedState,
@@ -106,6 +111,10 @@ export function App() {
   const [exerciseLogs, setExerciseLogs] = useState<ExerciseCompletionLog[]>(initial.exerciseLogs);
   const [soundEnabled, setSoundEnabled] = useState(initial.soundEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState(initial.voiceEnabled);
+
+  // TV PIN Gate (verified server-side before loading or syncing household state)
+  const [pinStatus, setPinStatus] = useState<'checking' | 'locked' | 'unlocked'>('checking');
+  const [pinOfflineHint, setPinOfflineHint] = useState(false);
 
   // Always start on the Landing Screen asking "Who is training right now?"
   const [screen, setScreen] = useState<AppScreen>('landing');
@@ -204,24 +213,41 @@ export function App() {
   const shellRef = useRef<HTMLDivElement>(null);
   const suppressCloudPushRef = useRef(true);
   const latestCloudPayloadRef = useRef<HouseholdCloudState | null>(null);
+  // Track fast 1s timer ticks via ref so semantic state pushes and localStorage writes
+  // do NOT fire every single second during an active workout (eliminates sync/WS self-echo thrashing).
+  const timerLiveRef = useRef({
+    demoLeft,
+    workElapsed,
+    restLeft,
+    warmupLeft,
+    timerRunning,
+  });
+  timerLiveRef.current = {
+    demoLeft,
+    workElapsed,
+    restLeft,
+    warmupLeft,
+    timerRunning,
+  };
 
   const buildCurrentPayload = useCallback((): HouseholdCloudState => {
     const nowIso = new Date().toISOString();
+    const liveTimers = timerLiveRef.current;
     const checkpoint: ActiveTrainingCheckpoint = {
       sessionChosen: true,
       selectedProgramIndex,
       exerciseIdx,
       currentSet,
       inWarmup,
-      warmupLeft,
+      warmupLeft: liveTimers.warmupLeft,
       completedWarmupDays,
       guideMode: 'video',
       timerPhase,
-      demoLeft,
-      workElapsed,
-      restLeft,
+      demoLeft: liveTimers.demoLeft,
+      workElapsed: liveTimers.workElapsed,
+      restLeft: liveTimers.restLeft,
       restDuration,
-      timerRunning,
+      timerRunning: liveTimers.timerRunning,
       stageFullscreen: false,
       updatedAt: nowIso,
     };
@@ -236,6 +262,7 @@ export function App() {
       activeTraining: checkpoint,
       mediaConfig: sanitizeMediaConfig(mediaConfig),
       exerciseLogs,
+      clientNonce: TAB_CLIENT_NONCE,
       updatedAt: nowIso,
     };
   }, [
@@ -243,25 +270,48 @@ export function App() {
     activeProfileId,
     completedWarmupDays,
     currentSet,
-    demoLeft,
     exerciseIdx,
     exerciseLogs,
     inWarmup,
     mediaConfig,
     profiles,
     restDuration,
-    restLeft,
     selectedProgramIndex,
     sessionMode,
     soundEnabled,
     timerPhase,
     timerRunning,
     voiceEnabled,
-    warmupLeft,
-    workElapsed,
   ]);
 
   latestCloudPayloadRef.current = buildCurrentPayload();
+
+  // Check whether this browser/TV session is already PIN-authenticated on startup
+  useEffect(() => {
+    let active = true;
+    setPinStatus('checking');
+    void fetchPinAuthStatus(householdId).then((status) => {
+      if (!active) return;
+      setPinOfflineHint(Boolean(status.offline));
+      setPinStatus(status.authenticated ? 'unlocked' : 'locked');
+    });
+    return () => {
+      active = false;
+    };
+  }, [householdId]);
+
+  const wakeLock = useTvScreenWakeLock(
+    pinStatus === 'unlocked' && (screen === 'home' || screen === 'workout'),
+  );
+
+  const handleLockApp = useCallback(() => {
+    setTimerRunning(false);
+    stopCoachSpeech();
+    setSpotifyPlaying(false);
+    setPinStatus('locked');
+    setScreen('landing');
+    void logoutAppPin(householdId);
+  }, [householdId]);
 
   const applyCloudState = useCallback((cloud: HouseholdCloudState) => {
     suppressCloudPushRef.current = true;
@@ -303,6 +353,7 @@ export function App() {
 
   // 1. Cloudflare Durable Object hydration + backend Spotify persistence + WebSocket sync
   useEffect(() => {
+    if (pinStatus !== 'unlocked') return;
     let active = true;
     let ws: WebSocket | null = null;
     suppressCloudPushRef.current = true;
@@ -390,6 +441,9 @@ export function App() {
               };
               const incoming = msg.data ?? msg.state;
               if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
+                if (incoming.clientNonce && incoming.clientNonce === TAB_CLIENT_NONCE) {
+                  return;
+                }
                 const incomingTime = new Date(incoming.updatedAt || 0).getTime();
                 const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
                 if (incomingTime > currentTime) {
@@ -412,10 +466,11 @@ export function App() {
       active = false;
       ws?.close();
     };
-  }, [applyCloudState, householdId]);
+  }, [applyCloudState, householdId, pinStatus]);
 
-  // 2. Persist locally immediately & debounce push to Cloudflare DO
+  // 2. Persist semantic state locally & debounce push to Cloudflare DO
   useEffect(() => {
+    if (pinStatus !== 'unlocked') return;
     const payload = buildCurrentPayload();
     savePersistedState(payload);
 
@@ -429,30 +484,49 @@ export function App() {
     }, 350);
 
     return () => window.clearTimeout(handle);
-  }, [buildCurrentPayload, householdId]);
+  }, [buildCurrentPayload, householdId, pinStatus]);
 
   // Fast checkpoint push during active countdowns (every 4s while running + on pagehide)
   useEffect(() => {
-    if (!timerRunning) return;
+    if (pinStatus !== 'unlocked' || !timerRunning) return;
     const id = window.setInterval(() => {
-      const cp = latestCloudPayloadRef.current?.activeTraining;
-      if (cp) {
-        void pushTrainingCheckpoint(householdId, cp);
+      const base = latestCloudPayloadRef.current;
+      if (base) {
+        const snapshotPayload: HouseholdCloudState = {
+          ...base,
+          activeTraining: {
+            ...base.activeTraining,
+            ...timerLiveRef.current,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        savePersistedState(snapshotPayload);
+        void pushTrainingCheckpoint(householdId, snapshotPayload.activeTraining);
       }
     }, 4000);
     return () => window.clearInterval(id);
-  }, [householdId, timerRunning]);
+  }, [householdId, pinStatus, timerRunning]);
 
   useEffect(() => {
+    if (pinStatus !== 'unlocked') return;
     const flush = () => {
-      if (latestCloudPayloadRef.current) {
-        savePersistedState(latestCloudPayloadRef.current);
-        void pushTrainingCheckpoint(householdId, latestCloudPayloadRef.current.activeTraining);
+      const base = latestCloudPayloadRef.current;
+      if (base) {
+        const snapshotPayload: HouseholdCloudState = {
+          ...base,
+          activeTraining: {
+            ...base.activeTraining,
+            ...timerLiveRef.current,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        savePersistedState(snapshotPayload);
+        void pushTrainingCheckpoint(householdId, snapshotPayload.activeTraining, true);
       }
     };
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
-  }, [householdId]);
+  }, [householdId, pinStatus]);
 
   // Live clock
   useEffect(() => {
@@ -1005,6 +1079,7 @@ export function App() {
     feedbackModalOpen,
     logWeightsModalOpen,
     muscleModalOpen,
+    pinStatus,
     profileModalOpen,
     restModalOpen,
     screen,
@@ -1058,6 +1133,7 @@ export function App() {
 
       // Samsung TV Back (10009) or Escape
       if (e.keyCode === 10009 || e.key === 'Escape' || e.key === 'XF86Back') {
+        if (pinStatus !== 'unlocked') return;
         e.preventDefault();
         if (closeTopModalOrBack()) return;
         if (screen === 'workout') {
@@ -1099,8 +1175,8 @@ export function App() {
         return;
       }
 
-      // Skip workout shortcuts while any modal is open
-      if (modalBackdrop) return;
+      // Skip workout shortcuts while locked or any modal is open
+      if (pinStatus !== 'unlocked' || modalBackdrop) return;
 
       if (screen === 'workout') {
         // ColorF1Green (404) or Play/Pause (10252 / 415): Start / Next Set
@@ -1140,6 +1216,7 @@ export function App() {
     handleStopAndReset,
     logWeightsModalOpen,
     muscleModalOpen,
+    pinStatus,
     profileModalOpen,
     restModalOpen,
     screen,
@@ -1228,6 +1305,32 @@ export function App() {
     logWeightsModalOpen ||
     Boolean(workoutCelebration);
 
+  if (pinStatus === 'checking') {
+    return (
+      <div ref={shellRef} className="tv-viewport pin-lock-viewport" aria-label="Checking TV Session">
+        <div className="pin-lock-shell">
+          <div className="pin-lock-brand">
+            <span className="brand-dot" aria-hidden="true" />
+            <span className="pin-lock-kicker">HOME GYM TV · PRIVATE ACCESS</span>
+          </div>
+          <h1 className="pin-lock-title">Checking TV Session...</h1>
+          <p className="pin-lock-subtitle">Securing household workouts and profile history.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (pinStatus === 'locked') {
+    return (
+      <PinLockScreen
+        householdId={householdId}
+        offlineHint={pinOfflineHint}
+        containerRef={shellRef}
+        onUnlocked={() => setPinStatus('unlocked')}
+      />
+    );
+  }
+
   return (
     <div ref={shellRef} className={`tv-viewport ${anyModalOpen ? 'modal-active' : ''}`}>
       {/* PAGE 1: LANDING SCREEN (Always asks who is training on open) */}
@@ -1239,6 +1342,7 @@ export function App() {
           dateText={dateText}
           onSelectSession={handleSessionStartChoice}
           onOpenProfiles={() => setProfileModalOpen(true)}
+          onLockPin={handleLockApp}
         />
       )}
 
@@ -1288,6 +1392,18 @@ export function App() {
             </div>
 
             <div className="profile-group">
+              <button
+                type="button"
+                className={`wake-pill ${wakeLock.awakeActive ? 'is-awake' : wakeLock.needsGesture ? 'is-pending' : ''}`}
+                onClick={wakeLock.retryWakeLock}
+                title={`Display stay-awake mode: ${wakeLock.awakeMethod}`}
+              >
+                {wakeLock.awakeActive
+                  ? 'TV Awake'
+                  : wakeLock.needsGesture
+                    ? 'Tap: Keep Awake'
+                    : 'Keep Awake'}
+              </button>
               <span
                 className={`cloud-pill ${cloudStatus === 'synced' ? 'ok' : ''}`}
                 title="Cloudflare Durable Object Sync"
@@ -1319,6 +1435,14 @@ export function App() {
                 onClick={() => setProfileModalOpen(true)}
               >
                 Profiles
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={handleLockApp}
+                title="Lock app with TV PIN"
+              >
+                Lock TV
               </button>
             </div>
           </header>
@@ -1655,6 +1779,18 @@ export function App() {
             <div className="profile-group">
               <button
                 type="button"
+                className={`wake-pill ${wakeLock.awakeActive ? 'is-awake' : wakeLock.needsGesture ? 'is-pending' : ''}`}
+                onClick={wakeLock.retryWakeLock}
+                title={`Display stay-awake mode: ${wakeLock.awakeMethod}`}
+              >
+                {wakeLock.awakeActive
+                  ? 'TV Awake'
+                  : wakeLock.needsGesture
+                    ? 'Tap: Keep Awake'
+                    : 'Keep Awake'}
+              </button>
+              <button
+                type="button"
                 className="nav-step-btn"
                 onClick={() => setVoiceEnabled((v) => !v)}
               >
@@ -1676,6 +1812,14 @@ export function App() {
                 }}
               >
                 Switch User
+              </button>
+              <button
+                type="button"
+                className="nav-step-btn"
+                onClick={handleLockApp}
+                title="Lock app with TV PIN"
+              >
+                Lock TV
               </button>
             </div>
           </header>
@@ -1999,6 +2143,7 @@ export function App() {
                   currentSet={currentSet}
                   exerciseDone={activeExerciseDoneToday}
                   spotifyPlaying={spotifyPlaying}
+                  pausedByModal={anyModalOpen}
                 />
 
                 {/* Giant Color-Coded Action Buttons (15-ft TV Readability) */}

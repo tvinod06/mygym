@@ -85,6 +85,7 @@ interface ExerciseVideoGuideProps {
   currentSet: number;
   exerciseDone: boolean;
   spotifyPlaying: boolean;
+  pausedByModal?: boolean;
 }
 
 export function ExerciseVideoGuide({
@@ -96,6 +97,7 @@ export function ExerciseVideoGuide({
   currentSet,
   exerciseDone,
   spotifyPlaying,
+  pausedByModal = false,
 }: ExerciseVideoGuideProps) {
   const [manualMuted, setManualMuted] = useState(false);
   const [autoplayNeedsTap, setAutoplayNeedsTap] = useState(false);
@@ -104,11 +106,12 @@ export function ExerciseVideoGuide({
 
   const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
-  const activeLoadedVideoIdRef = useRef<string>('');
   const shouldMuteRef = useRef<boolean>(spotifyPlaying);
+  const pausedByOverlayRef = useRef<boolean>(pausedByModal);
 
   const shouldMute = spotifyPlaying || manualMuted;
   shouldMuteRef.current = shouldMute;
+  pausedByOverlayRef.current = pausedByModal;
 
   const applyMuteState = useCallback((player: YTPlayerInstance, muted: boolean) => {
     try {
@@ -128,23 +131,24 @@ export function ExerciseVideoGuide({
     }
   }, []);
 
-  // Mount YouTube IFrame API player once cleanly
+  // Recreate YT.Player cleanly per exercise so Chromium releases prior MSE video buffers
+  // instead of accumulating memory/VRAM across a long TV workout session.
   useEffect(() => {
+    if (apiFallback) return;
     const container = hostRef.current;
     if (!container) return;
 
     let mounted = true;
+    let autoplayCheckTimeout: number | null = null;
     const targetNode = document.createElement('div');
     container.replaceChildren(targetNode);
 
     void loadYouTubeIframeApi()
       .then((YT) => {
         if (!mounted) return;
-        const startId = activeLoadedVideoIdRef.current || videoId;
-        activeLoadedVideoIdRef.current = startId;
 
         const instance = new YT.Player(targetNode, {
-          videoId: startId,
+          videoId,
           host: 'https://www.youtube-nocookie.com',
           width: '100%',
           height: '100%',
@@ -152,7 +156,7 @@ export function ExerciseVideoGuide({
             autoplay: 1,
             mute: shouldMuteRef.current ? 1 : 0,
             loop: 1,
-            playlist: startId,
+            playlist: videoId,
             playsinline: 1,
             rel: 0,
             modestbranding: 1,
@@ -165,11 +169,19 @@ export function ExerciseVideoGuide({
               playerRef.current = event.target;
               setPlayerReady(true);
               applyMuteState(event.target, shouldMuteRef.current);
+
+              if (pausedByOverlayRef.current || document.hidden) {
+                event.target.pauseVideo();
+                return;
+              }
+
               event.target.playVideo();
 
               if (!shouldMuteRef.current) {
-                window.setTimeout(() => {
-                  if (!mounted || shouldMuteRef.current) return;
+                autoplayCheckTimeout = window.setTimeout(() => {
+                  if (!mounted || shouldMuteRef.current || pausedByOverlayRef.current || document.hidden) {
+                    return;
+                  }
                   try {
                     const st = event.target.getPlayerState?.();
                     if (st === -1 || st === 2 || st === 5) {
@@ -185,7 +197,7 @@ export function ExerciseVideoGuide({
             },
             onStateChange: (event) => {
               if (!mounted) return;
-              if (event.data === 0) {
+              if (event.data === 0 && !pausedByOverlayRef.current && !document.hidden) {
                 event.target.playVideo();
               }
             },
@@ -202,6 +214,9 @@ export function ExerciseVideoGuide({
 
     return () => {
       mounted = false;
+      if (autoplayCheckTimeout !== null) {
+        window.clearTimeout(autoplayCheckTimeout);
+      }
       setPlayerReady(false);
       try {
         playerRef.current?.destroy();
@@ -209,27 +224,33 @@ export function ExerciseVideoGuide({
         // ignore destroy error
       }
       playerRef.current = null;
-      activeLoadedVideoIdRef.current = '';
       if (hostRef.current) {
         hostRef.current.replaceChildren();
       }
     };
-    // Intentionally mount YT.Player once; video swaps happen cleanly via loadVideoById below
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiFallback]);
+  }, [apiFallback, applyMuteState, videoId]);
 
-  // Swap video ID cleanly without tearing down or resetting mute state when moving between workouts
+  // Pause active video playback when a full-screen modal opens or the TV browser tab hides
   useEffect(() => {
-    if (!playerReady || !playerRef.current) return;
-    if (activeLoadedVideoIdRef.current === videoId) return;
-    activeLoadedVideoIdRef.current = videoId;
-    try {
-      playerRef.current.loadVideoById(videoId);
-      applyMuteState(playerRef.current, shouldMuteRef.current);
-    } catch {
-      // ignore load errors during unmount
-    }
-  }, [applyMuteState, playerReady, videoId]);
+    const syncOverlayPlayback = () => {
+      const player = playerRef.current;
+      if (!player || !playerReady) return;
+      try {
+        if (pausedByModal || document.hidden) {
+          player.pauseVideo();
+        } else {
+          player.playVideo();
+          applyMuteState(player, shouldMuteRef.current);
+        }
+      } catch {
+        // ignore transient player state error
+      }
+    };
+
+    syncOverlayPlayback();
+    document.addEventListener('visibilitychange', syncOverlayPlayback);
+    return () => document.removeEventListener('visibilitychange', syncOverlayPlayback);
+  }, [applyMuteState, pausedByModal, playerReady]);
 
   // Automatically mute YouTube audio when Spotify starts playing and unmute when Spotify pauses/stops
   useEffect(() => {

@@ -1062,6 +1062,9 @@ select:focus-visible {
 }
 
 .video-iframe-wrap {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -1565,7 +1568,8 @@ select:focus-visible {
 }
 
 .tv-viewport.modal-active .video-iframe-wrap iframe {
-  display: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .music-drawer.is-hidden {
@@ -1826,8 +1830,7 @@ select:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(27, 25, 23, 0.45);
-  backdrop-filter: blur(8px);
+  background: rgba(27, 25, 23, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2532,7 +2535,7 @@ select:focus-visible {
   width: 12px;
   height: 12px;
   border-radius: 4px;
-  animation: confettiDrop 1.4s ease-out infinite;
+  animation: confettiDrop 1.4s ease-out 2 forwards;
 }
 
 .conf-dot.c1 { left: 10%; background: var(--btn-emerald); animation-delay: 0s; }
@@ -2638,4 +2641,214 @@ select:focus-visible {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* =====================================================================
+ * TV PIN LOGIN SCREEN & AWAKE BADGE
+ * ===================================================================== */
+.pin-lock-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(16, 185, 129, 0.14), transparent 48%),
+    radial-gradient(circle at 80% 85%, rgba(37, 99, 235, 0.12), transparent 52%),
+    var(--bg-page);
+}
+
+.pin-lock-shell {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  background: var(--bg-card);
+  border: 2px solid var(--bg-hairline);
+  border-radius: 28px;
+  padding: 22px 28px;
+  box-shadow: var(--shadow-dock);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.pin-lock-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--bg-hairline);
+}
+
+.pin-lock-kicker {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+}
+
+.pin-lock-title {
+  margin: 4px 0 0;
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.pin-lock-subtitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  max-width: 440px;
+}
+
+.pin-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.pin-dots-row.is-error {
+  animation: pinShake 0.34s ease-in-out 1;
+}
+
+.pin-dot-box {
+  width: 60px;
+  height: 62px;
+  border-radius: 16px;
+  background: var(--bg-sunken);
+  border: 2px solid var(--bg-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.pin-dot-box.is-current {
+  border-color: var(--btn-blue);
+  background: #ffffff;
+}
+
+.pin-dot-box.is-filled {
+  border-color: var(--btn-emerald);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.pin-dot-glyph {
+  font-size: 26px;
+  color: var(--ink-primary);
+  line-height: 1;
+}
+
+.pin-feedback-slot {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.pin-status-error {
+  color: #dc2626;
+}
+
+.pin-status-checking {
+  color: var(--btn-blue);
+}
+
+.pin-status-hint {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.pin-keypad-grid {
+  width: 100%;
+  max-width: 390px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.pin-key-btn {
+  min-height: 58px;
+  border-radius: 16px;
+  border: 2px solid var(--bg-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 24px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 90ms ease, background 90ms ease, border-color 90ms ease;
+}
+
+.pin-key-btn.is-utility {
+  font-size: 18px;
+  font-weight: 800;
+  background: var(--bg-sunken);
+  color: var(--ink-muted);
+}
+
+.pin-key-btn:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: var(--btn-blue);
+}
+
+.pin-key-btn:focus-visible {
+  outline: 4px solid var(--btn-blue);
+  outline-offset: 2px;
+  background: #ffffff;
+  transform: scale(1.03);
+}
+
+.pin-key-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pin-key-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.wake-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--bg-hairline);
+  background: var(--bg-sunken);
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wake-pill.is-awake {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #065f46;
+}
+
+.wake-pill.is-pending {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #92400e;
+}
+
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  45% { transform: translateX(9px); }
+  70% { transform: translateX(-6px); }
 }

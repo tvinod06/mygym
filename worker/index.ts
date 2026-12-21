@@ -98,7 +98,30 @@ export interface HouseholdCloudPayload {
   activeTraining: ActiveTrainingCheckpoint;
   mediaConfig: Record<string, unknown>;
   exerciseLogs?: ExerciseCompletionLogPayload[];
+  clientNonce?: string;
   updatedAt: string;
+}
+
+const PIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours max per TV browser session
+const PIN_MAX_FAILS = 5;
+const PIN_LOCKOUT_MS = 15_000;
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const aBytes = enc.encode(a);
+  const bBytes = enc.encode(b);
+  const maxLen = Math.max(aBytes.length, bBytes.length);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function generateSessionToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function sanitizeMediaConfigForCloud(raw: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -195,6 +218,18 @@ export class GymHouseholdDO extends DurableObject<Env> {
           weight_used TEXT,
           feeling TEXT,
           completed_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS app_sessions (
+          token TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS auth_attempts (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          fail_count INTEGER NOT NULL,
+          locked_until INTEGER NOT NULL
         );
       `);
 
@@ -528,8 +563,11 @@ export class GymHouseholdDO extends DurableObject<Env> {
     }
 
     const saved = this.readState() ?? { ...payload, updatedAt: now };
-    this.broadcastState(saved);
-    return saved;
+    const broadcastPayload: HouseholdCloudPayload = payload.clientNonce
+      ? { ...saved, clientNonce: payload.clientNonce }
+      : saved;
+    this.broadcastState(broadcastPayload);
+    return broadcastPayload;
   }
 
   private upsertExerciseLog(log: ExerciseCompletionLogPayload): void {
@@ -642,6 +680,94 @@ export class GymHouseholdDO extends DurableObject<Env> {
     if (adj.action === 'skip-day') training.selectedProgramIndex = ((training.selectedProgramIndex ?? 0) + 1) % 5;
     this.writeFullState({ ...state, profiles, activeTraining: training });
     return { ok: true as const, action: adj.action, changed, reversibleVia: 'set-next-day' };
+  }
+
+  private getExpectedPin(): string {
+    const raw = (this.env as unknown as Record<string, string | undefined>).APP_PIN?.trim();
+    return raw && /^\d{4,8}$/.test(raw) ? raw : '2554';
+  }
+
+  async verifyPin(pinInput: string): Promise<{
+    ok: boolean;
+    sessionToken?: string;
+    expiresAt?: number;
+    error?: string;
+    retryAfterSeconds?: number;
+  }> {
+    const nowMs = Date.now();
+    // Prune expired sessions lazily
+    this.ctx.storage.sql.exec('DELETE FROM app_sessions WHERE expires_at <= ?', nowMs);
+
+    const attempt = this.ctx.storage.sql
+      .exec<{ fail_count: number; locked_until: number }>(
+        'SELECT fail_count, locked_until FROM auth_attempts WHERE id = 1',
+      )
+      .toArray()[0];
+
+    if (attempt && attempt.locked_until > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((attempt.locked_until - nowMs) / 1000));
+      return {
+        ok: false,
+        error: `Too many incorrect attempts. Try again in ${retryAfterSeconds}s.`,
+        retryAfterSeconds,
+      };
+    }
+
+    const cleaned = String(pinInput ?? '').trim();
+    const expected = this.getExpectedPin();
+    if (!cleaned || !constantTimeEqual(cleaned, expected)) {
+      const nextFails = (attempt && attempt.locked_until <= nowMs ? attempt.fail_count : 0) + 1;
+      const shouldLock = nextFails >= PIN_MAX_FAILS;
+      const lockedUntil = shouldLock ? nowMs + PIN_LOCKOUT_MS : 0;
+      const storedFails = shouldLock ? 0 : nextFails;
+      this.ctx.storage.sql.exec(
+        `INSERT INTO auth_attempts (id, fail_count, locked_until)
+         VALUES (1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           fail_count = excluded.fail_count,
+           locked_until = excluded.locked_until`,
+        storedFails,
+        lockedUntil,
+      );
+      return {
+        ok: false,
+        error: shouldLock
+          ? 'Too many incorrect PIN attempts. Locked for 15 seconds.'
+          : 'Incorrect PIN. Please try again.',
+        retryAfterSeconds: shouldLock ? Math.ceil(PIN_LOCKOUT_MS / 1000) : undefined,
+      };
+    }
+
+    // Valid PIN — clear failed attempt counter and create session
+    this.ctx.storage.sql.exec(
+      `INSERT INTO auth_attempts (id, fail_count, locked_until)
+       VALUES (1, 0, 0)
+       ON CONFLICT(id) DO UPDATE SET fail_count = 0, locked_until = 0`,
+    );
+    const sessionToken = generateSessionToken();
+    const expiresAt = nowMs + PIN_SESSION_TTL_MS;
+    this.ctx.storage.sql.exec(
+      'INSERT INTO app_sessions (token, expires_at, created_at) VALUES (?, ?, ?)',
+      sessionToken,
+      expiresAt,
+      new Date(nowMs).toISOString(),
+    );
+    return { ok: true, sessionToken, expiresAt };
+  }
+
+  async checkSession(token: string | null | undefined): Promise<boolean> {
+    if (!token || token.length < 16) return false;
+    const nowMs = Date.now();
+    this.ctx.storage.sql.exec('DELETE FROM app_sessions WHERE expires_at <= ?', nowMs);
+    const row = this.ctx.storage.sql
+      .exec<{ expires_at: number }>('SELECT expires_at FROM app_sessions WHERE token = ?', token)
+      .toArray()[0];
+    return Boolean(row && row.expires_at > nowMs);
+  }
+
+  async revokeSession(token: string | null | undefined): Promise<void> {
+    if (!token) return;
+    this.ctx.storage.sql.exec('DELETE FROM app_sessions WHERE token = ?', token);
   }
 
   private readSpotifyAuthRow(): SpotifyAuthRow | null {
@@ -1077,15 +1203,51 @@ export class GymHouseholdDO extends DurableObject<Env> {
   }
 }
 
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
+const SESSION_COOKIE_NAME = 'mygym_session';
 
-function withCors(res: Response): Response {
+function parseCookieValue(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function extractSessionToken(request: Request, url: URL): string | null {
+  const headerToken = request.headers.get('X-MyGym-Session')?.trim();
+  if (headerToken) return headerToken;
+  const queryToken = url.searchParams.get('session')?.trim();
+  if (queryToken) return queryToken;
+  return parseCookieValue(request.headers.get('Cookie'), SESSION_COOKIE_NAME);
+}
+
+function buildCorsHeaders(request?: Request): Record<string, string> {
+  const origin = request?.headers.get('Origin');
+  return {
+    'Access-Control-Allow-Origin': origin || '*',
+    'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-MyGym-Session, Authorization',
+    ...(origin ? { 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' } : {}),
+  };
+}
+
+function buildSessionCookieHeader(token: string, request: Request, clear = false): string {
+  const url = new URL(request.url);
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  if (clear) {
+    return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+  }
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+}
+
+function withCors(res: Response, request?: Request): Response {
   const headers = new Headers(res.headers);
-  for (const [k, v] of Object.entries(CORS_HEADERS)) {
+  for (const [k, v] of Object.entries(buildCorsHeaders(request))) {
     headers.set(k, v);
   }
   return new Response(res.body, {
@@ -1101,7 +1263,7 @@ export default {
     const householdId = url.searchParams.get('household') || 'default-home';
 
     if (request.method === 'OPTIONS' && url.pathname.startsWith('/api/')) {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
     }
 
     if (url.pathname === '/api/health') {
@@ -1120,29 +1282,107 @@ export default {
           runtime: 'cloudflare-workers-durable-objects',
           timestamp: new Date().toISOString(),
         }),
+        request,
       );
     }
 
+    const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
+    const sessionToken = extractSessionToken(request, url);
+
+    if (url.pathname === '/api/auth/status' && request.method === 'GET') {
+      const authenticated = await stub.checkSession(sessionToken);
+      const res = withCors(
+        Response.json({
+          authenticated,
+          pinRequired: true,
+        }),
+        request,
+      );
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/auth/pin' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { pin?: string };
+      const result = await stub.verifyPin(body.pin ?? '');
+      if (!result.ok || !result.sessionToken) {
+        const res = withCors(
+          Response.json(
+            {
+              ok: false,
+              error: result.error ?? 'Incorrect PIN.',
+              retryAfterSeconds: result.retryAfterSeconds,
+            },
+            { status: result.retryAfterSeconds ? 429 : 401 },
+          ),
+          request,
+        );
+        res.headers.set('Cache-Control', 'no-store');
+        return res;
+      }
+
+      const res = withCors(
+        Response.json({
+          ok: true,
+          sessionToken: result.sessionToken,
+          expiresAt: result.expiresAt,
+        }),
+        request,
+      );
+      res.headers.append('Set-Cookie', buildSessionCookieHeader(result.sessionToken, request, false));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+      await stub.revokeSession(sessionToken);
+      const res = withCors(Response.json({ ok: true }), request);
+      res.headers.append('Set-Cookie', buildSessionCookieHeader('', request, true));
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    // All household data, live WebSocket sync, and Spotify routes require an unlocked TV PIN session
+    const protectedRoute =
+      url.pathname === '/api/ws' ||
+      url.pathname === '/api/state' ||
+      url.pathname === '/api/checkpoint' ||
+      url.pathname === '/api/exercise-log' ||
+      url.pathname.startsWith('/api/spotify/');
+
+    if (protectedRoute) {
+      const authenticated = await stub.checkSession(sessionToken);
+      if (!authenticated) {
+        if (url.pathname === '/api/ws') {
+          return withCors(
+            Response.json({ error: 'PIN authentication required' }, { status: 401 }),
+            request,
+          );
+        }
+        const res = withCors(
+          Response.json({ error: 'PIN authentication required', code: 'PIN_REQUIRED' }, { status: 401 }),
+          request,
+        );
+        res.headers.set('Cache-Control', 'no-store');
+        return res;
+      }
+    }
+
     // Token-protected agent API for Muse (summary/coach/weigh-in/log/adjust).
-    // NOTE: the existing /api/* routes below are intentionally NOT locked in
-    // this change — the TV UI calls them without credentials, and embedding a
-    // token in frontend JS would not be security. Locking them needs
-    // Cloudflare Access or a PIN flow (follow-up, requires a UI change).
     if (url.pathname.startsWith('/api/agent/')) {
       const expected = env.AGENT_TOKEN?.trim();
       if (!expected) {
-        return withCors(Response.json({ error: 'agent api not configured' }, { status: 503 }));
+        return withCors(Response.json({ error: 'agent api not configured' }, { status: 503 }), request);
       }
       const auth = request.headers.get('Authorization') ?? '';
       const presented = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
       if (!presented || !timingSafeEqual(presented, expected)) {
-        const res = withCors(Response.json({ error: 'unauthorized' }, { status: 401 }));
+        const res = withCors(Response.json({ error: 'unauthorized' }, { status: 401 }), request);
         res.headers.set('Cache-Control', 'no-store');
         return res;
       }
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const json = (body: unknown, status = 200) => {
-        const res = withCors(Response.json(body, { status }));
+        const res = withCors(Response.json(body, { status }), request);
         res.headers.set('Cache-Control', 'no-store');
         return res;
       };
@@ -1175,57 +1415,50 @@ export default {
     }
 
     if (url.pathname === '/api/ws') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       return stub.fetch(request);
     }
 
     if (url.pathname === '/api/state') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       if (request.method === 'GET') {
         const state = await stub.getHouseholdState();
-        return withCors(Response.json({ exists: state !== null, state }));
+        return withCors(Response.json({ exists: state !== null, state }), request);
       }
       if (request.method === 'PUT' || request.method === 'POST') {
         const body = (await request.json()) as HouseholdCloudPayload;
         const saved = await stub.saveHouseholdState(body);
-        return withCors(Response.json({ ok: true, state: saved }));
+        return withCors(Response.json({ ok: true, state: saved }), request);
       }
-      return withCors(Response.json({ error: 'Method not allowed' }, { status: 405 }));
+      return withCors(Response.json({ error: 'Method not allowed' }, { status: 405 }), request);
     }
 
     if (url.pathname === '/api/checkpoint' && (request.method === 'POST' || request.method === 'PUT')) {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as ActiveTrainingCheckpoint;
       const result = await stub.saveCheckpoint(body);
-      return withCors(Response.json(result));
+      return withCors(Response.json(result), request);
     }
 
     if (url.pathname === '/api/exercise-log' && (request.method === 'POST' || request.method === 'PUT')) {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as ExerciseCompletionLogPayload;
       const result = await stub.logExerciseProgress(body);
-      return withCors(Response.json(result));
+      return withCors(Response.json(result), request);
     }
 
     if (url.pathname === '/api/spotify/status' && request.method === 'GET') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const status = await stub.getSpotifyStatus();
-      const res = withCors(Response.json(status));
+      const res = withCors(Response.json(status), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
 
     if (url.pathname === '/api/spotify/client' && request.method === 'POST') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as { clientId?: string };
       const status = await stub.saveSpotifyClientId(body.clientId ?? '');
-      const res = withCors(Response.json({ ok: true, backendStatus: status }));
+      const res = withCors(Response.json({ ok: true, backendStatus: status }), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
 
     if (url.pathname === '/api/spotify/authorize-url' && request.method === 'POST') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as {
         clientId?: string;
         redirectUri: string;
@@ -1234,13 +1467,12 @@ export default {
         scopes: string;
       };
       const result = await stub.buildSpotifyAuthorizeUrl(body);
-      const res = withCors(Response.json(result, { status: result.ok ? 200 : 400 }));
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : 400 }), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
 
     if (url.pathname === '/api/spotify/exchange' && request.method === 'POST') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json()) as {
         code: string;
         codeVerifier: string;
@@ -1248,24 +1480,22 @@ export default {
         clientId?: string;
       };
       const result = await stub.exchangeSpotifyCode(body);
-      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 400 }));
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 400 }), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
 
     if (url.pathname === '/api/spotify/sdk-token' && request.method === 'POST') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const result = await stub.getSpotifySdkToken();
-      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 401 }));
+      const res = withCors(Response.json(result, { status: result.ok ? 200 : result.status || 401 }), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
 
     if (url.pathname === '/api/spotify/disconnect' && request.method === 'POST') {
-      const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
       const body = (await request.json().catch(() => ({}))) as { clearClientId?: boolean };
       const result = await stub.disconnectSpotify(Boolean(body.clearClientId));
-      const res = withCors(Response.json(result));
+      const res = withCors(Response.json(result), request);
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }
@@ -1276,6 +1506,7 @@ export default {
           { error: 'Not found', path: url.pathname },
           { status: 404 },
         ),
+        request,
       );
     }
 

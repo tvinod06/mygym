@@ -1,5 +1,6 @@
 import {
   getApiBaseUrl,
+  getSessionHeaders,
   type SavedMediaPlaylist,
   type SpotifyAccountState,
 } from './cloudSync';
@@ -149,7 +150,7 @@ export async function fetchSpotifyBackendStatus(
     const base = getApiBaseUrl();
     const res = await fetch(
       `${base}/api/spotify/status?household=${encodeURIComponent(householdId)}`,
-      { cache: 'no-store' },
+      { headers: getSessionHeaders(), credentials: 'include', cache: 'no-store' },
     );
     if (!res.ok) return null;
     const status = (await res.json()) as SpotifyBackendStatus;
@@ -171,7 +172,8 @@ export async function saveSpotifyClientIdToBackend(
     `${base}/api/spotify/client?household=${encodeURIComponent(householdId)}`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ clientId: cleanId }),
     },
   );
@@ -200,7 +202,7 @@ export async function hydrateSpotifyFromBackend(
     const base = getApiBaseUrl();
     const res = await fetch(
       `${base}/api/spotify/sdk-token?household=${encodeURIComponent(householdId)}`,
-      { method: 'POST', cache: 'no-store' },
+      { method: 'POST', headers: getSessionHeaders(), credentials: 'include', cache: 'no-store' },
     );
     if (!res.ok) {
       inMemoryToken = null;
@@ -258,7 +260,8 @@ export async function startSpotifyPKCELogin(
     `${base}/api/spotify/authorize-url?household=${encodeURIComponent(householdId)}`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         clientId: cleanId || undefined,
         redirectUri,
@@ -298,7 +301,7 @@ export async function getFreshSpotifyAccessToken(
   const base = getApiBaseUrl();
   const res = await fetch(
     `${base}/api/spotify/sdk-token?household=${encodeURIComponent(householdId)}`,
-    { method: 'POST', cache: 'no-store' },
+    { method: 'POST', headers: getSessionHeaders(), credentials: 'include', cache: 'no-store' },
   );
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
@@ -338,7 +341,8 @@ export async function disconnectSpotifySession(
       `${base}/api/spotify/disconnect?household=${encodeURIComponent(householdId)}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify({ clearClientId }),
       },
     );
@@ -554,7 +558,8 @@ export async function completeSpotifyCallbackIfPresent(
     `${base}/api/spotify/exchange?household=${encodeURIComponent(householdId)}`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         code,
         codeVerifier: verifier,

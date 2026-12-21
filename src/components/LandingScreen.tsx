@@ -8,6 +8,7 @@ interface LandingScreenProps {
   dateText: string;
   onSelectSession: (mode: 'together' | 'solo', profileId: string) => void;
   onOpenProfiles: () => void;
+  onLockPin?: () => void;
 }
 
 export function LandingScreen({
@@ -17,6 +18,7 @@ export function LandingScreen({
   dateText,
   onSelectSession,
   onOpenProfiles,
+  onLockPin,
 }: LandingScreenProps) {
   const me = profiles[0];
   const wife = profiles[1] ?? profiles[0];
@@ -71,9 +73,16 @@ export function LandingScreen({
           <div className="clock-date">{dateText}</div>
         </div>
 
-        <button type="button" className="nav-step-btn" onClick={onOpenProfiles}>
-          Edit Profiles
-        </button>
+        <div className="profile-group">
+          <button type="button" className="nav-step-btn" onClick={onOpenProfiles}>
+            Edit Profiles
+          </button>
+          {onLockPin && (
+            <button type="button" className="nav-step-btn" onClick={onLockPin}>
+              Lock TV
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="landing-main">
