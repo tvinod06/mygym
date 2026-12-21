@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { buildAgentSummary, timingSafeEqual } from './agentSummary';
+import { timingSafeEqual } from './agentSummary';
+import { applyAdjust, buildAgentSummaryV2, buildCoach, validateAdjust, validateExerciseLog, validateWeighIn } from './agentApi';
 
 // Secret set via `wrangler secret put AGENT_TOKEN` (see README "Agent API").
 // Declared here so the generated worker-configuration.d.ts stays untouched;
@@ -567,6 +568,8 @@ export class GymHouseholdDO extends DurableObject<Env> {
     log: ExerciseCompletionLogPayload,
   ): Promise<{ ok: true; completedAt: string }> {
     this.upsertExerciseLog(log);
+    const state = this.readState();
+    if (state) this.broadcastState(state);
     return { ok: true, completedAt: log.completedAt };
   }
 
@@ -606,6 +609,39 @@ export class GymHouseholdDO extends DurableObject<Env> {
   async saveCheckpoint(checkpoint: ActiveTrainingCheckpoint): Promise<{ ok: true; updatedAt: string }> {
     this.writeCheckpoint(checkpoint);
     return { ok: true, updatedAt: new Date().toISOString() };
+  }
+
+  async agentWeighIn(input: { profileId: string; weightKg: number; dateISO: string; note?: string }) {
+    const state = this.readState();
+    if (!state) return { ok: false as const, error: 'no household state' };
+    let found = false;
+    const profiles = state.profiles.map((p) => {
+      if (String(p.id) !== input.profileId) return p;
+      found = true;
+      const log = (Array.isArray(p.weightLog) ? p.weightLog : []) as Array<Record<string, unknown>>;
+      const rest = log.filter((w) => String(w.dateISO) !== input.dateISO);
+      const entry = { id: `agent-weigh-${input.dateISO}-${input.profileId}`, dateISO: input.dateISO, weightKg: input.weightKg, note: input.note ?? 'via Muse' };
+      const weightLog = [...rest, entry].sort((a, b) => String(a.dateISO).localeCompare(String(b.dateISO)));
+      const isLatest = weightLog[weightLog.length - 1] === entry;
+      return { ...p, weightLog, ...(isLatest ? { currentWeightKg: input.weightKg } : {}) };
+    });
+    if (!found) return { ok: false as const, error: 'profile not found' };
+    this.writeFullState({ ...state, profiles });
+    return { ok: true as const, profileId: input.profileId, weightKg: input.weightKg, dateISO: input.dateISO };
+  }
+
+  async agentAdjust(adj: { action: string; profileId?: string; dayIndex?: number }) {
+    const state = this.readState();
+    if (!state) return { ok: false as const, error: 'no household state' };
+    if (adj.profileId && !state.profiles.some((p) => String(p.id) === adj.profileId)) {
+      return { ok: false as const, error: 'profile not found' };
+    }
+    const { profiles, changed } = applyAdjust(state.profiles as Array<Record<string, unknown>>, adj);
+    const training = { ...state.activeTraining };
+    if (adj.action === 'set-next-day' && adj.dayIndex !== undefined) training.selectedProgramIndex = adj.dayIndex;
+    if (adj.action === 'skip-day') training.selectedProgramIndex = ((training.selectedProgramIndex ?? 0) + 1) % 5;
+    this.writeFullState({ ...state, profiles, activeTraining: training });
+    return { ok: true as const, action: adj.action, changed, reversibleVia: 'set-next-day' };
   }
 
   private readSpotifyAuthRow(): SpotifyAuthRow | null {
@@ -1087,20 +1123,15 @@ export default {
       );
     }
 
-    // Token-protected, read-only summary for Muse (Phase 1 integration).
+    // Token-protected agent API for Muse (summary/coach/weigh-in/log/adjust).
     // NOTE: the existing /api/* routes below are intentionally NOT locked in
     // this change — the TV UI calls them without credentials, and embedding a
     // token in frontend JS would not be security. Locking them needs
     // Cloudflare Access or a PIN flow (follow-up, requires a UI change).
-    if (url.pathname === '/api/agent/summary') {
-      if (request.method !== 'GET') {
-        return withCors(Response.json({ error: 'Method not allowed' }, { status: 405 }));
-      }
+    if (url.pathname.startsWith('/api/agent/')) {
       const expected = env.AGENT_TOKEN?.trim();
       if (!expected) {
-        return withCors(
-          Response.json({ error: 'agent api not configured' }, { status: 503 }),
-        );
+        return withCors(Response.json({ error: 'agent api not configured' }, { status: 503 }));
       }
       const auth = request.headers.get('Authorization') ?? '';
       const presented = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : '';
@@ -1110,10 +1141,37 @@ export default {
         return res;
       }
       const stub = env.GYM_HOUSEHOLD_DO.getByName(householdId);
-      const state = await stub.getHouseholdState();
-      const res = withCors(Response.json(buildAgentSummary(state)));
-      res.headers.set('Cache-Control', 'no-store');
-      return res;
+      const json = (body: unknown, status = 200) => {
+        const res = withCors(Response.json(body, { status }));
+        res.headers.set('Cache-Control', 'no-store');
+        return res;
+      };
+      const readBody = async () => request.json().catch(() => null);
+      if (url.pathname === '/api/agent/summary' && request.method === 'GET') {
+        return json(buildAgentSummaryV2(await stub.getHouseholdState()));
+      }
+      if (url.pathname === '/api/agent/coach' && request.method === 'GET') {
+        return json(buildCoach(await stub.getHouseholdState()));
+      }
+      if (url.pathname === '/api/agent/weigh-in' && request.method === 'POST') {
+        const v = validateWeighIn(await readBody());
+        if (!v.ok) return json({ error: v.error }, 400);
+        const r = await stub.agentWeighIn(v.value);
+        return json(r, r.ok ? 200 : 404);
+      }
+      if (url.pathname === '/api/agent/log-exercise' && request.method === 'POST') {
+        const v = validateExerciseLog(await readBody());
+        if (!v.ok) return json({ error: v.error }, 400);
+        const r = await stub.logExerciseProgress(v.value as ExerciseCompletionLogPayload);
+        return json({ ...r, log: v.value });
+      }
+      if (url.pathname === '/api/agent/adjust' && request.method === 'POST') {
+        const v = validateAdjust(await readBody());
+        if (!v.ok) return json({ error: v.error }, 400);
+        const r = await stub.agentAdjust(v.value);
+        return json(r, r.ok ? 200 : 404);
+      }
+      return json({ error: 'Not found', path: url.pathname }, 404);
     }
 
     if (url.pathname === '/api/ws') {
