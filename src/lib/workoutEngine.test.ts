@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILES, FIVE_DAY_PROGRAM } from '../data/program';
 import {
+  PIN_IDLE_TIMEOUT_MS,
   TAB_CLIENT_NONCE,
   getSessionHeaders,
   sanitizeMediaConfig,
@@ -216,6 +217,7 @@ describe('workoutEngine', () => {
       expect(contents).not.toContain(forbiddenPinLiteral);
     }
 
+    expect(PIN_IDLE_TIMEOUT_MS).toBe(60 * 60 * 1000);
     expect(TAB_CLIENT_NONCE.length).toBeGreaterThan(6);
     expect(getSessionHeaders({ 'Content-Type': 'application/json' })['Content-Type']).toBe(
       'application/json',

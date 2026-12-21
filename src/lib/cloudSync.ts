@@ -89,30 +89,87 @@ export const TAB_CLIENT_NONCE =
     ? crypto.randomUUID()
     : `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
-const PIN_SESSION_STORAGE_KEY = 'mygym_pin_session_v1';
+export const PIN_IDLE_TIMEOUT_MS = 1000 * 60 * 60; // 1 hour of inactivity
 
-export function getPinSessionToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.sessionStorage.getItem(PIN_SESSION_STORAGE_KEY)?.trim() || null;
-  } catch {
-    return null;
-  }
+const LEGACY_PIN_SESSION_KEY = 'mygym_pin_session_v1';
+const PIN_SESSION_CACHE_KEY = 'mygym_pin_session_cache_v1';
+
+interface CachedPinSession {
+  token: string;
+  expiresAt: number;
 }
 
-export function setPinSessionToken(token: string): void {
-  if (typeof window === 'undefined') return;
+function readCachedPinSession(): CachedPinSession | null {
+  if (typeof window === 'undefined') return null;
   try {
-    window.sessionStorage.setItem(PIN_SESSION_STORAGE_KEY, token);
+    const raw = window.localStorage.getItem(PIN_SESSION_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CachedPinSession>;
+      if (
+        typeof parsed.token === 'string' &&
+        parsed.token.length >= 16 &&
+        typeof parsed.expiresAt === 'number'
+      ) {
+        if (parsed.expiresAt > Date.now()) {
+          return { token: parsed.token, expiresAt: parsed.expiresAt };
+        }
+        window.localStorage.removeItem(PIN_SESSION_CACHE_KEY);
+        return null;
+      }
+    }
+    // Migrate cleanly from legacy sessionStorage key if present
+    const legacy = window.sessionStorage.getItem(LEGACY_PIN_SESSION_KEY)?.trim();
+    if (legacy && legacy.length >= 16) {
+      const migrated: CachedPinSession = {
+        token: legacy,
+        expiresAt: Date.now() + PIN_IDLE_TIMEOUT_MS,
+      };
+      window.localStorage.setItem(PIN_SESSION_CACHE_KEY, JSON.stringify(migrated));
+      window.sessionStorage.removeItem(LEGACY_PIN_SESSION_KEY);
+      return migrated;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function getPinSessionToken(): string | null {
+  return readCachedPinSession()?.token ?? null;
+}
+
+export function getPinSessionExpiresAt(): number | null {
+  return readCachedPinSession()?.expiresAt ?? null;
+}
+
+export function setPinSessionToken(token: string, expiresAt?: number): void {
+  if (typeof window === 'undefined' || !token) return;
+  try {
+    const entry: CachedPinSession = {
+      token,
+      expiresAt:
+        typeof expiresAt === 'number' && expiresAt > Date.now()
+          ? expiresAt
+          : Date.now() + PIN_IDLE_TIMEOUT_MS,
+    };
+    window.localStorage.setItem(PIN_SESSION_CACHE_KEY, JSON.stringify(entry));
+    window.sessionStorage.removeItem(LEGACY_PIN_SESSION_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
+export function extendLocalPinSessionExpiry(expiresAt?: number): void {
+  const existing = readCachedPinSession();
+  if (!existing) return;
+  setPinSessionToken(existing.token, expiresAt ?? Date.now() + PIN_IDLE_TIMEOUT_MS);
+}
+
 export function clearPinSessionToken(): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.removeItem(PIN_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem(PIN_SESSION_CACHE_KEY);
+    window.sessionStorage.removeItem(LEGACY_PIN_SESSION_KEY);
   } catch {
     // ignore
   }
@@ -125,7 +182,12 @@ export function getSessionHeaders(extra: Record<string, string> = {}): Record<st
 
 export async function fetchPinAuthStatus(
   householdId = 'default-home',
-): Promise<{ authenticated: boolean; pinRequired: boolean; offline?: boolean }> {
+): Promise<{
+  authenticated: boolean;
+  pinRequired: boolean;
+  expiresAt?: number;
+  offline?: boolean;
+}> {
   try {
     const base = getApiBaseUrl();
     const res = await fetch(
@@ -137,15 +199,57 @@ export async function fetchPinAuthStatus(
       },
     );
     if (!res.ok) {
+      clearPinSessionToken();
       return { authenticated: false, pinRequired: true };
     }
-    const data = (await res.json()) as { authenticated?: boolean; pinRequired?: boolean };
+    const data = (await res.json()) as {
+      authenticated?: boolean;
+      pinRequired?: boolean;
+      expiresAt?: number;
+    };
+    if (data.authenticated) {
+      extendLocalPinSessionExpiry(data.expiresAt);
+    } else {
+      clearPinSessionToken();
+    }
     return {
       authenticated: Boolean(data.authenticated),
       pinRequired: data.pinRequired !== false,
+      expiresAt: data.expiresAt,
     };
   } catch {
     return { authenticated: false, pinRequired: true, offline: true };
+  }
+}
+
+export async function touchAppPinSession(
+  householdId = 'default-home',
+): Promise<{ ok: boolean; expiresAt?: number }> {
+  try {
+    const base = getApiBaseUrl();
+    const res = await fetch(
+      `${base}/api/auth/touch?household=${encodeURIComponent(householdId)}`,
+      {
+        method: 'POST',
+        headers: getSessionHeaders(),
+        credentials: 'include',
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) {
+      if (res.status === 401) {
+        clearPinSessionToken();
+      }
+      return { ok: false };
+    }
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; expiresAt?: number };
+    if (data.ok) {
+      extendLocalPinSessionExpiry(data.expiresAt);
+      return { ok: true, expiresAt: data.expiresAt };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -155,6 +259,7 @@ export async function verifyAppPin(
 ): Promise<{
   ok: boolean;
   sessionToken?: string;
+  expiresAt?: number;
   error?: string;
   retryAfterSeconds?: number;
 }> {
@@ -172,6 +277,7 @@ export async function verifyAppPin(
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       sessionToken?: string;
+      expiresAt?: number;
       error?: string;
       retryAfterSeconds?: number;
     };
@@ -182,8 +288,8 @@ export async function verifyAppPin(
         retryAfterSeconds: data.retryAfterSeconds,
       };
     }
-    setPinSessionToken(data.sessionToken);
-    return { ok: true, sessionToken: data.sessionToken };
+    setPinSessionToken(data.sessionToken, data.expiresAt);
+    return { ok: true, sessionToken: data.sessionToken, expiresAt: data.expiresAt };
   } catch {
     return {
       ok: false,

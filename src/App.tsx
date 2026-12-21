@@ -14,15 +14,19 @@ import { WeightCheckinModal } from './components/WeightCheckinModal';
 import { WorkoutFeedbackModal } from './components/WorkoutFeedbackModal';
 import { EQUIPMENT_LABELS, FIVE_DAY_PROGRAM } from './data/program';
 import {
+  PIN_IDLE_TIMEOUT_MS,
   TAB_CLIENT_NONCE,
+  extendLocalPinSessionExpiry,
   fetchCloudHouseholdState,
   fetchPinAuthStatus,
+  getPinSessionExpiresAt,
   getWebSocketUrl,
   logoutAppPin,
   pushCloudHouseholdState,
   pushExerciseCompletionLog,
   pushTrainingCheckpoint,
   sanitizeMediaConfig,
+  touchAppPinSession,
   type ActiveTrainingCheckpoint,
   type HouseholdCloudState,
   type MediaConfigState,
@@ -112,9 +116,10 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState(initial.soundEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState(initial.voiceEnabled);
 
-  // TV PIN Gate (verified server-side before loading or syncing household state)
+  // TV PIN Gate (cached across reloads; expires after 1 hour of inactivity)
   const [pinStatus, setPinStatus] = useState<'checking' | 'locked' | 'unlocked'>('checking');
   const [pinOfflineHint, setPinOfflineHint] = useState(false);
+  const [pinExpiredNotice, setPinExpiredNotice] = useState(false);
 
   // Always start on the Landing Screen asking "Who is training right now?"
   const [screen, setScreen] = useState<AppScreen>('landing');
@@ -286,12 +291,20 @@ export function App() {
 
   latestCloudPayloadRef.current = buildCurrentPayload();
 
-  // Check whether this browser/TV session is already PIN-authenticated on startup
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const lastLocalTouchAtRef = useRef<number>(Date.now());
+  const lastServerTouchAtRef = useRef<number>(Date.now());
+
+  // Check whether this browser/TV session has a valid (non-idle-expired) PIN session on startup/reload
   useEffect(() => {
     let active = true;
     setPinStatus('checking');
     void fetchPinAuthStatus(householdId).then((status) => {
       if (!active) return;
+      const now = Date.now();
+      lastActivityAtRef.current = now;
+      lastLocalTouchAtRef.current = now;
+      lastServerTouchAtRef.current = now;
       setPinOfflineHint(Boolean(status.offline));
       setPinStatus(status.authenticated ? 'unlocked' : 'locked');
     });
@@ -304,14 +317,81 @@ export function App() {
     pinStatus === 'unlocked' && (screen === 'home' || screen === 'workout'),
   );
 
-  const handleLockApp = useCallback(() => {
-    setTimerRunning(false);
-    stopCoachSpeech();
-    setSpotifyPlaying(false);
-    setPinStatus('locked');
-    setScreen('landing');
-    void logoutAppPin(householdId);
-  }, [householdId]);
+  const handleLockApp = useCallback(
+    (expired = false) => {
+      setTimerRunning(false);
+      stopCoachSpeech();
+      setSpotifyPlaying(false);
+      setPinExpiredNotice(expired);
+      setPinStatus('locked');
+      setScreen('landing');
+      void logoutAppPin(householdId);
+    },
+    [householdId],
+  );
+
+  // Slide 1-hour inactivity expiry during active remote/touch usage or active workouts,
+  // and automatically lock after 1 full hour without user interaction.
+  useEffect(() => {
+    if (pinStatus !== 'unlocked') return;
+
+    const recordActivity = () => {
+      const now = Date.now();
+      lastActivityAtRef.current = now;
+      if (now - lastLocalTouchAtRef.current >= 15_000) {
+        lastLocalTouchAtRef.current = now;
+        extendLocalPinSessionExpiry(now + PIN_IDLE_TIMEOUT_MS);
+      }
+      if (now - lastServerTouchAtRef.current >= 300_000) {
+        lastServerTouchAtRef.current = now;
+        void touchAppPinSession(householdId).then((res) => {
+          if (!res.ok) {
+            // Confirm only if server explicitly invalidated session (keep local alive if transient offline)
+            const exp = getPinSessionExpiresAt();
+            if (!exp || exp <= Date.now()) {
+              handleLockApp(true);
+            }
+          }
+        });
+      }
+    };
+
+    const checkIdle = () => {
+      const now = Date.now();
+      if (timerLiveRef.current.timerRunning) {
+        recordActivity();
+        return;
+      }
+      const cachedExpiry = getPinSessionExpiresAt();
+      const idleExceeded = now - lastActivityAtRef.current >= PIN_IDLE_TIMEOUT_MS;
+      const cacheExpired = cachedExpiry !== null && now >= cachedExpiry;
+      if (idleExceeded || cacheExpired) {
+        handleLockApp(true);
+      }
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (!document.hidden) {
+        checkIdle();
+      }
+    };
+
+    window.addEventListener('pointerdown', recordActivity, { passive: true });
+    window.addEventListener('keydown', recordActivity, { passive: true });
+    window.addEventListener('touchstart', recordActivity, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    const idleInterval = window.setInterval(checkIdle, 30_000);
+    return () => {
+      window.clearInterval(idleInterval);
+      window.removeEventListener('pointerdown', recordActivity);
+      window.removeEventListener('keydown', recordActivity);
+      window.removeEventListener('touchstart', recordActivity);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+    };
+  }, [handleLockApp, householdId, pinStatus]);
 
   const applyCloudState = useCallback((cloud: HouseholdCloudState) => {
     suppressCloudPushRef.current = true;
@@ -1325,8 +1405,16 @@ export function App() {
       <PinLockScreen
         householdId={householdId}
         offlineHint={pinOfflineHint}
+        expiredNotice={pinExpiredNotice}
         containerRef={shellRef}
-        onUnlocked={() => setPinStatus('unlocked')}
+        onUnlocked={() => {
+          const now = Date.now();
+          lastActivityAtRef.current = now;
+          lastLocalTouchAtRef.current = now;
+          lastServerTouchAtRef.current = now;
+          setPinExpiredNotice(false);
+          setPinStatus('unlocked');
+        }}
       />
     );
   }
@@ -1342,7 +1430,7 @@ export function App() {
           dateText={dateText}
           onSelectSession={handleSessionStartChoice}
           onOpenProfiles={() => setProfileModalOpen(true)}
-          onLockPin={handleLockApp}
+          onLockPin={() => handleLockApp(false)}
         />
       )}
 
@@ -1439,7 +1527,7 @@ export function App() {
               <button
                 type="button"
                 className="nav-step-btn"
-                onClick={handleLockApp}
+                onClick={() => handleLockApp(false)}
                 title="Lock app with TV PIN"
               >
                 Lock TV
@@ -1816,7 +1904,7 @@ export function App() {
               <button
                 type="button"
                 className="nav-step-btn"
-                onClick={handleLockApp}
+                onClick={() => handleLockApp(false)}
                 title="Lock app with TV PIN"
               >
                 Lock TV

@@ -102,7 +102,8 @@ export interface HouseholdCloudPayload {
   updatedAt: string;
 }
 
-const PIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours max per TV browser session
+const PIN_SESSION_TTL_MS = 1000 * 60 * 60; // 1 hour of inactivity
+const PIN_SESSION_TTL_SECONDS = 60 * 60;
 const PIN_MAX_FAILS = 5;
 const PIN_LOCKOUT_MS = 15_000;
 
@@ -755,14 +756,28 @@ export class GymHouseholdDO extends DurableObject<Env> {
     return { ok: true, sessionToken, expiresAt };
   }
 
-  async checkSession(token: string | null | undefined): Promise<boolean> {
-    if (!token || token.length < 16) return false;
+  async touchSession(token: string | null | undefined): Promise<{ valid: boolean; expiresAt?: number }> {
+    if (!token || token.length < 16) return { valid: false };
     const nowMs = Date.now();
     this.ctx.storage.sql.exec('DELETE FROM app_sessions WHERE expires_at <= ?', nowMs);
     const row = this.ctx.storage.sql
       .exec<{ expires_at: number }>('SELECT expires_at FROM app_sessions WHERE token = ?', token)
       .toArray()[0];
-    return Boolean(row && row.expires_at > nowMs);
+    if (!row || row.expires_at <= nowMs) {
+      return { valid: false };
+    }
+    const nextExpiresAt = nowMs + PIN_SESSION_TTL_MS;
+    this.ctx.storage.sql.exec(
+      'UPDATE app_sessions SET expires_at = ? WHERE token = ?',
+      nextExpiresAt,
+      token,
+    );
+    return { valid: true, expiresAt: nextExpiresAt };
+  }
+
+  async checkSession(token: string | null | undefined): Promise<boolean> {
+    const res = await this.touchSession(token);
+    return res.valid;
   }
 
   async revokeSession(token: string | null | undefined): Promise<void> {
@@ -1242,7 +1257,7 @@ function buildSessionCookieHeader(token: string, request: Request, clear = false
   if (clear) {
     return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
   }
-  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${PIN_SESSION_TTL_SECONDS}${secure}`;
 }
 
 function withCors(res: Response, request?: Request): Response {
@@ -1290,14 +1305,40 @@ export default {
     const sessionToken = extractSessionToken(request, url);
 
     if (url.pathname === '/api/auth/status' && request.method === 'GET') {
-      const authenticated = await stub.checkSession(sessionToken);
+      const check = await stub.touchSession(sessionToken);
       const res = withCors(
         Response.json({
-          authenticated,
+          authenticated: check.valid,
           pinRequired: true,
+          expiresAt: check.expiresAt,
         }),
         request,
       );
+      if (check.valid && sessionToken) {
+        res.headers.append('Set-Cookie', buildSessionCookieHeader(sessionToken, request, false));
+      } else if (sessionToken) {
+        res.headers.append('Set-Cookie', buildSessionCookieHeader('', request, true));
+      }
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
+    }
+
+    if (url.pathname === '/api/auth/touch' && request.method === 'POST') {
+      const check = await stub.touchSession(sessionToken);
+      if (!check.valid || !sessionToken) {
+        const res = withCors(
+          Response.json({ ok: false, error: 'Session expired', code: 'PIN_REQUIRED' }, { status: 401 }),
+          request,
+        );
+        res.headers.append('Set-Cookie', buildSessionCookieHeader('', request, true));
+        res.headers.set('Cache-Control', 'no-store');
+        return res;
+      }
+      const res = withCors(
+        Response.json({ ok: true, expiresAt: check.expiresAt }),
+        request,
+      );
+      res.headers.append('Set-Cookie', buildSessionCookieHeader(sessionToken, request, false));
       res.headers.set('Cache-Control', 'no-store');
       return res;
     }

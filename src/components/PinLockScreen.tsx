@@ -4,6 +4,7 @@ import { verifyAppPin } from '../lib/cloudSync';
 interface PinLockScreenProps {
   householdId: string;
   offlineHint?: boolean;
+  expiredNotice?: boolean;
   containerRef?: RefObject<HTMLDivElement | null>;
   onUnlocked: () => void;
 }
@@ -34,6 +35,7 @@ const KEYPAD_ROWS: Array<Array<{ label: string; value: string; kind: 'digit' | '
 export function PinLockScreen({
   householdId,
   offlineHint,
+  expiredNotice,
   containerRef,
   onUnlocked,
 }: PinLockScreenProps) {
@@ -165,10 +167,16 @@ export function PinLockScreen({
             <span className="pin-status-checking">Verifying PIN...</span>
           ) : errorMsg ? (
             <span className="pin-status-error">{errorMsg}</span>
+          ) : expiredNotice ? (
+            <span className="pin-status-error">
+              Session locked after 1 hour of inactivity. Enter PIN to resume.
+            </span>
           ) : offlineHint ? (
             <span className="pin-status-hint">Waiting for backend connection to verify PIN.</span>
           ) : (
-            <span className="pin-status-hint">Unlocks this TV session until locked or restarted</span>
+            <span className="pin-status-hint">
+              Stays unlocked across reloads · locks after 1 hour of inactivity
+            </span>
           )}
         </div>
 
