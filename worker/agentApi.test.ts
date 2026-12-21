@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { applyAdjust, buildAgentSummaryV2, buildCoach, validateAdjust, validateExerciseLog, validateWeighIn } from './agentApi';
+
+const NOW = new Date('2026-12-20T12:00:00.000Z');
+const state = {
+  profiles: [
+    { id: 'me', name: 'Vinod', goalTitle: 'Fat Loss', startWeightKg: 87, currentWeightKg: 84, targetWeightKg: 75,
+      weeklyTargetDays: 5, programCursor: 4, restOffsetDays: 0,
+      history: [
+        { id: '1', dateISO: '2026-12-20', type: 'completed', dayNumber: 4, caloriesBurned: 300, feeling: 'tough' },
+        { id: '2', dateISO: '2026-12-19', type: 'completed', dayNumber: 3, caloriesBurned: 250 },
+        { id: '3', dateISO: '2026-12-18', type: 'completed', dayNumber: 2, caloriesBurned: 200 },
+        { id: '4', dateISO: '2026-12-17', type: 'completed', dayNumber: 1, caloriesBurned: 200 },
+        { id: '5', dateISO: '2026-12-16', type: 'completed', dayNumber: 5, caloriesBurned: 200 },
+      ],
+      weightLog: [{ id: 'w', dateISO: '2026-12-19', weightKg: 84 }] },
+    { id: 'wife', name: 'Ravali', history: [], weightLog: [], programCursor: 0 },
+  ],
+  activeTraining: { sessionChosen: true, selectedProgramIndex: 4, exerciseIdx: 0, currentSet: 1, timerRunning: false, updatedAt: '2026-12-20T10:00:00Z' },
+  mediaConfig: { spotify: { accountId: 'x' } },
+  exerciseLogs: [
+    { id: 'a', dateISO: '2026-12-19', profileId: 'me', exerciseName: 'Barbell Deadlift', weightUsed: '85 lb', setsCompleted: 4 },
+    { id: 'b', dateISO: '2026-12-10', profileId: 'me', exerciseName: 'Barbell Deadlift', weightUsed: '75 lb', setsCompleted: 4 },
+  ],
+};
+
+describe('summary v2', () => {
+  it('enriches streaks, calories, PRs, achievements, preview', () => {
+    const s = buildAgentSummaryV2(state, NOW);
+    const me = s.profiles[0];
+    expect(s.version).toBe(2);
+    expect(me.totalWorkouts).toBe(5);
+    expect(me.caloriesLast7d).toBe(1150);
+    expect(me.currentStreakDays).toBe(5);
+    expect(me.consistencyPct28d).toBe(25);
+    expect(me.lastFeeling).toBe('tough');
+    expect(me.personalRecords?.[0]).toMatchObject({ exerciseName: 'Barbell Deadlift', bestWeightUsed: '85 lb' });
+    expect(me.achievements).toContain('first-workout');
+    expect(me.achievements).toContain('4-in-a-week');
+    expect(me.achievements).toContain('weight-25pct-to-target');
+    expect(s.nextWorkout?.title).toBe('Full Body');
+    expect(s.nextWorkout?.exercises.length).toBeGreaterThan(3);
+    expect(JSON.stringify(s)).not.toContain('spotify');
+  });
+});
+
+describe('coach', () => {
+  it('flags inactive profile and gives one recommendation', () => {
+    const c = buildCoach(state, NOW);
+    expect(c.insights.some((i) => i.code === 'inactive-profile' && i.profileId === 'wife')).toBe(true);
+    expect(c.insights.some((i) => i.code === 'deload-hint')).toBe(true);
+    expect(c.recommendation.length).toBeGreaterThan(0);
+  });
+  it('handles empty state', () => {
+    expect(buildCoach(null, NOW).insights).toEqual([]);
+  });
+});
+
+describe('validation', () => {
+  it('weigh-in range and date', () => {
+    expect(validateWeighIn({ profileId: 'me', weightKg: 83.26 }, NOW)).toMatchObject({ ok: true, value: { weightKg: 83.3, dateISO: '2026-12-20' } });
+    expect(validateWeighIn({ profileId: 'me', weightKg: 500 }, NOW).ok).toBe(false);
+    expect(validateWeighIn({ weightKg: 80 }, NOW).ok).toBe(false);
+  });
+  it('exercise log defaults for voice logging', () => {
+    const v = validateExerciseLog({ profileId: 'me', exerciseName: 'Barbell Deadlift', weightUsed: '85 lb' }, NOW);
+    expect(v.ok && v.value.setsCompleted).toBe(1);
+    expect(validateExerciseLog({ profileId: 'me' }, NOW).ok).toBe(false);
+  });
+  it('adjust validation + apply', () => {
+    expect(validateAdjust({ action: 'set-next-day', dayIndex: 9 }).ok).toBe(false);
+    const profiles = [{ id: 'me', programCursor: 4, restOffsetDays: 0, history: [] }];
+    const skipped = applyAdjust(profiles, { action: 'skip-day', profileId: 'me' }, NOW);
+    expect(skipped.profiles[0].programCursor).toBe(0);
+    expect((skipped.profiles[0].history as unknown[]).length).toBe(1);
+    const set = applyAdjust(profiles, { action: 'set-next-day', profileId: 'me', dayIndex: 2 }, NOW);
+    expect(set.profiles[0].programCursor).toBe(2);
+    const rest = applyAdjust(profiles, { action: 'rest-day', profileId: 'me' }, NOW);
+    expect(rest.profiles[0].programCursor).toBe(4);
+    expect(rest.profiles[0].restOffsetDays).toBe(1);
+  });
+});

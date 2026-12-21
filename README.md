@@ -49,11 +49,27 @@ npm run deploy:dry-run
 
 ## Agent API (Muse integration)
 
-`GET /api/agent/summary` returns a compact, read-only JSON summary for an
-external agent (Muse): per-profile goal, current/target weight, last workout
-date, workouts in the last 7/28 days, latest weigh-in and 28-day weigh-in
-trend, plus the active-training/next-program index and exercise-log count for
-the last 7 days. It never includes Spotify/media config or tokens.
+All endpoints require `Authorization: Bearer <AGENT_TOKEN>`. Voice control is
+through Muse (phone/chat voice -> agent API), not a TV mic: writes broadcast
+over the existing WebSocket so the TV UI updates in realtime (existing
+state handling, no UI change).
+
+- `GET /api/agent/summary` — v2 summary: streaks, calories 7/28d, total
+  workouts, consistency %, last feeling, personal records, achievements,
+  weigh-in trend, and a next-workout preview (exercises, sets/reps).
+- `GET /api/agent/coach` — deterministic insights `{code,severity,message}`
+  plus ONE recommendation (missed days, stale weigh-in, plateau, deload hint,
+  exercise gaps, inactive profile).
+- `POST /api/agent/weigh-in` `{profileId, weightKg, dateISO?}` — appends a
+  weigh-in (30-250 kg), updates current weight if latest. Broadcasts realtime.
+- `POST /api/agent/log-exercise` `{profileId, exerciseName, weightUsed?,
+  setsCompleted?, ...}` — voice set logging via the existing exercise-log
+  path. Broadcasts realtime.
+- `POST /api/agent/adjust` `{action:'rest-day'|'skip-day'|'set-next-day',
+  profileId?, dayIndex?}` — rest/skip recorded in history (note "via Muse"),
+  cursor moves are reversible via `set-next-day`. Broadcasts realtime.
+
+Responses never include Spotify/media config or tokens.
 
 The endpoint is protected by a Bearer token from the `AGENT_TOKEN` Worker
 secret. If the secret is not set, it returns
