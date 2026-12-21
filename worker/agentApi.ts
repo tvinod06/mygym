@@ -1,0 +1,270 @@
+// Phase 2+3 agent logic: summary enrichment, coach insights, write validation.
+// Pure functions over the household state payload; no media/Spotify data out.
+import { FIVE_DAY_PROGRAM } from '../src/data/program';
+import { buildAgentSummary, type AgentSummary } from './agentSummary';
+
+type Rec = Record<string, unknown>;
+const DAY = 86400000;
+const rec = (v: unknown): Rec | null =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : null;
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const num = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+const str = (v: unknown): string | null =>
+  typeof v === 'string' && v.length > 0 ? v : null;
+function parseMs(v: unknown): number | null {
+  if (typeof v !== 'string' || !v) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  const ms = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.parse(v);
+  return Number.isFinite(ms) ? ms : null;
+}
+const dstr = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export interface ProfileExtra {
+  id: string;
+  totalWorkouts: number;
+  caloriesLast7d: number;
+  caloriesLast28d: number;
+  currentStreakDays: number;
+  weeklyStreakWeeks: number;
+  consistencyPct28d: number;
+  lastFeeling: string | null;
+  personalRecords: Array<{ exerciseName: string; bestWeightUsed: string; date: string | null }>;
+  achievements: string[];
+  programCursor: number | null;
+}
+
+function profileExtra(raw: unknown, logs: Rec[], nowMs: number): ProfileExtra | null {
+  const p = rec(raw);
+  const id = p ? str(p.id) : null;
+  if (!p || !id) return null;
+  const done: Array<{ ms: number; cal: number; feeling: string | null }> = [];
+  for (const e of arr(p.history)) {
+    const h = rec(e);
+    if (!h || (str(h.type) !== null && str(h.type) !== 'completed')) continue;
+    const ms = parseMs(h.dateISO);
+    if (ms !== null) done.push({ ms, cal: num(h.caloriesBurned) ?? 0, feeling: str(h.feeling) });
+  }
+  done.sort((a, b) => a.ms - b.ms);
+  const inWin = (d: number) => done.filter((w) => w.ms > nowMs - d * DAY && w.ms <= nowMs + DAY);
+  const days = new Set(done.map((w) => dstr(w.ms)));
+  // streak: consecutive days ending today or yesterday
+  let streak = 0;
+  let cursor = days.has(dstr(nowMs)) ? nowMs : nowMs - DAY;
+  while (days.has(dstr(cursor))) { streak += 1; cursor -= DAY; }
+  // weekly streak: consecutive 7d blocks (ending now) with >=1 workout
+  let weeks = 0;
+  for (let w = 0; ; w += 1) {
+    const hi = nowMs - w * 7 * DAY;
+    if (done.some((x) => x.ms > hi - 7 * DAY && x.ms <= hi + DAY)) weeks += 1;
+    else break;
+    if (w > 104) break;
+  }
+  const target = num(p.weeklyTargetDays) ?? 5;
+  const consistency = Math.min(100, Math.round((inWin(28).length / (target * 4)) * 100));
+  // PRs: max numeric weight parsed from weightUsed strings
+  const prMap = new Map<string, { name: string; raw: string; val: number; ms: number }>();
+  for (const l of logs) {
+    if (str(l.profileId) !== id) continue;
+    const name = str(l.exerciseName); const wu = str(l.weightUsed);
+    if (!name || !wu) continue;
+    const val = parseFloat(wu.replace(/[^0-9.]/g, ''));
+    if (!Number.isFinite(val)) continue;
+    const ms = parseMs(l.dateISO) ?? parseMs(l.completedAt) ?? 0;
+    const cur = prMap.get(name);
+    if (!cur || val > cur.val) prMap.set(name, { name, raw: wu, val, ms });
+  }
+  const weighDays = new Set(
+    arr(p.weightLog).map((w) => { const r = rec(w); const ms = r ? parseMs(r.dateISO) : null; return ms ? dstr(ms) : null; }).filter(Boolean),
+  );
+  let wStreak = 0; let wc = weighDays.has(dstr(nowMs)) ? nowMs : nowMs - DAY;
+  while (weighDays.has(dstr(wc))) { wStreak += 1; wc -= DAY; }
+  const ach: string[] = [];
+  if (done.length >= 1) ach.push('first-workout');
+  if (inWin(7).length >= 4) ach.push('4-in-a-week');
+  for (const n of [10, 25, 50, 100]) if (done.length >= n) ach.push(`${n}-workouts`);
+  if (wStreak >= 7) ach.push('7-day-weigh-in-streak');
+  const start = num(p.startWeightKg); const curW = num(p.currentWeightKg); const goal = num(p.targetWeightKg);
+  if (start !== null && curW !== null && goal !== null && start !== goal) {
+    const pct = ((start - curW) / (start - goal)) * 100;
+    for (const n of [25, 50, 75, 100]) if (pct >= n) ach.push(`weight-${n}pct-to-target`);
+  }
+  return {
+    id,
+    totalWorkouts: done.length,
+    caloriesLast7d: inWin(7).reduce((s, w) => s + w.cal, 0),
+    caloriesLast28d: inWin(28).reduce((s, w) => s + w.cal, 0),
+    currentStreakDays: streak,
+    weeklyStreakWeeks: done.length ? weeks : 0,
+    consistencyPct28d: consistency,
+    lastFeeling: done.length ? done[done.length - 1].feeling : null,
+    personalRecords: [...prMap.values()].sort((a, b) => b.val - a.val).slice(0, 10)
+      .map((x) => ({ exerciseName: x.name, bestWeightUsed: x.raw, date: x.ms ? dstr(x.ms) : null })),
+    achievements: ach,
+    programCursor: num(p.programCursor),
+  };
+}
+
+export function nextWorkoutPreview(index: number | null) {
+  if (index === null) return null;
+  const day = FIVE_DAY_PROGRAM[((index % FIVE_DAY_PROGRAM.length) + FIVE_DAY_PROGRAM.length) % FIVE_DAY_PROGRAM.length];
+  if (!day) return null;
+  return {
+    programIndex: index,
+    dayNumber: day.dayNumber,
+    title: day.shortTitle,
+    focus: day.focus,
+    estimatedMinutes: day.estimatedMinutes,
+    exercises: day.exercises.map((e) => ({
+      id: e.id, name: e.name, muscleGroup: e.muscleGroup,
+      sets: e.setsCount, reps: e.repsLabel, suggestedWeight: e.suggestedWeight,
+    })),
+  };
+}
+
+export function buildAgentSummaryV2(state: unknown, now: Date = new Date()) {
+  const base: AgentSummary = buildAgentSummary(state, now);
+  const root = rec(state);
+  const logs = root ? arr(root.exerciseLogs).map(rec).filter((x): x is Rec => x !== null) : [];
+  const extras = new Map<string, ProfileExtra>();
+  if (root) for (const p of arr(root.profiles)) {
+    const ex = profileExtra(p, logs, now.getTime());
+    if (ex) extras.set(ex.id, ex);
+  }
+  return {
+    ...base,
+    version: 2,
+    profiles: base.profiles.map((p) => ({ ...p, ...(extras.get(p.id) ?? {}) })),
+    nextWorkout: nextWorkoutPreview(base.nextProgramIndex),
+  };
+}
+
+export interface Insight { code: string; severity: 'info' | 'nudge' | 'warn'; profileId?: string; message: string }
+
+export function buildCoach(state: unknown, now: Date = new Date()) {
+  const s = buildAgentSummaryV2(state, now);
+  const insights: Insight[] = [];
+  for (const p of s.profiles) {
+    const name = p.name ?? p.id;
+    if (p.totalWorkouts === 0) {
+      insights.push({ code: 'inactive-profile', severity: 'nudge', profileId: p.id, message: `${name} has no logged workouts yet — a short together session is the easiest start.` });
+    } else if ((p.daysSinceLastWorkout ?? 0) >= 3) {
+      insights.push({ code: 'missed-days', severity: 'warn', profileId: p.id, message: `${name}: ${p.daysSinceLastWorkout} days since last workout. Next up: ${s.nextWorkout?.title ?? 'next day'}.` });
+    }
+    if (!p.latestWeighIn) {
+      insights.push({ code: 'no-weigh-in', severity: 'nudge', profileId: p.id, message: `${name}: no weigh-in logged — trend tracking needs a starting point.` });
+    } else if (now.getTime() - (parseMs(p.latestWeighIn.date) ?? 0) > 7 * DAY) {
+      insights.push({ code: 'weigh-in-stale', severity: 'nudge', profileId: p.id, message: `${name}: last weigh-in ${p.latestWeighIn.date} — log one this week.` });
+    }
+    if (p.weighInTrend28dKg !== null && Math.abs(p.weighInTrend28dKg) < 0.3 && p.workoutsLast28d >= 8) {
+      insights.push({ code: 'plateau', severity: 'info', profileId: p.id, message: `${name}: weight flat over 28d (${p.weighInTrend28dKg} kg) despite ${p.workoutsLast28d} workouts — consider a small food or volume change.` });
+    }
+    if (p.lastFeeling === 'tough' && p.workoutsLast7d >= 5) {
+      insights.push({ code: 'deload-hint', severity: 'info', profileId: p.id, message: `${name}: ${p.workoutsLast7d} workouts in 7d and last felt tough — an easy day or rest day may help consistency.` });
+    }
+    if ((p.consistencyPct28d ?? 0) >= 80 && (p.totalWorkouts ?? 0) > 0) {
+      insights.push({ code: 'consistency-strong', severity: 'info', profileId: p.id, message: `${name}: ${p.consistencyPct28d}% of target over 28d — strong consistency.` });
+    }
+  }
+  // exercise gaps: program exercises never logged in last 28d (household)
+  const root = rec(state);
+  const recent = new Set<string>();
+  if (root) for (const l of arr(root.exerciseLogs)) {
+    const r = rec(l); if (!r) continue;
+    const ms = parseMs(r.dateISO) ?? parseMs(r.completedAt);
+    if (ms !== null && ms > now.getTime() - 28 * DAY && str(r.exerciseName)) recent.add(str(r.exerciseName)!);
+  }
+  const allNames = FIVE_DAY_PROGRAM.flatMap((d) => d.exercises.map((e) => e.name));
+  const gaps = [...new Set(allNames)].filter((n) => !recent.has(n));
+  if (recent.size > 0 && gaps.length > 0) {
+    insights.push({ code: 'exercise-gaps', severity: 'info', message: `Not logged in 28d: ${gaps.slice(0, 5).join(', ')}${gaps.length > 5 ? ` (+${gaps.length - 5} more)` : ''}.` });
+  }
+  const rank = { warn: 0, nudge: 1, info: 2 } as const;
+  insights.sort((a, b) => rank[a.severity] - rank[b.severity]);
+  const recommendation = insights.length
+    ? insights[0].message
+    : `On track. Next workout: ${s.nextWorkout?.title ?? '—'} (${s.nextWorkout?.estimatedMinutes ?? '?'} min). Keep the streak going.`;
+  return { generatedAt: s.generatedAt, insights, recommendation, nextWorkout: s.nextWorkout };
+}
+
+// ---- write validation (pure) ----
+export type Validation<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export function validateWeighIn(body: unknown, now: Date = new Date()): Validation<{ profileId: string; weightKg: number; dateISO: string; note?: string }> {
+  const b = rec(body);
+  if (!b) return { ok: false, error: 'body must be an object' };
+  const profileId = str(b.profileId);
+  const weightKg = num(b.weightKg);
+  if (!profileId) return { ok: false, error: 'profileId required' };
+  if (weightKg === null || weightKg < 30 || weightKg > 250) return { ok: false, error: 'weightKg must be 30-250' };
+  const dateISO = str(b.dateISO) ?? dstr(now.getTime());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO) || parseMs(dateISO) === null) return { ok: false, error: 'dateISO must be YYYY-MM-DD' };
+  return { ok: true, value: { profileId, weightKg: round1(weightKg), dateISO, note: str(b.note) ?? undefined } };
+}
+
+export function validateExerciseLog(body: unknown, now: Date = new Date()) {
+  const b = rec(body);
+  if (!b) return { ok: false as const, error: 'body must be an object' };
+  const profileId = str(b.profileId); const exerciseName = str(b.exerciseName);
+  if (!profileId) return { ok: false as const, error: 'profileId required' };
+  if (!exerciseName) return { ok: false as const, error: 'exerciseName required' };
+  const setsCompleted = num(b.setsCompleted) ?? 1;
+  const setsTotal = num(b.setsTotal) ?? setsCompleted;
+  if (setsCompleted < 0 || setsCompleted > 20 || setsTotal < 1 || setsTotal > 20) return { ok: false as const, error: 'sets out of range' };
+  const dateISO = str(b.dateISO) ?? dstr(now.getTime());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return { ok: false as const, error: 'dateISO must be YYYY-MM-DD' };
+  const exerciseId = str(b.exerciseId) ?? exerciseName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const feeling = str(b.feeling);
+  return {
+    ok: true as const,
+    value: {
+      id: str(b.id) ?? `agent-${dateISO}-${profileId}-${exerciseId}`,
+      dateISO, profileId,
+      dayNumber: num(b.dayNumber) ?? 1,
+      exerciseId, exerciseName,
+      setsCompleted, setsTotal,
+      elapsedSeconds: Math.max(0, num(b.elapsedSeconds) ?? 0),
+      caloriesBurned: Math.max(0, num(b.caloriesBurned) ?? 0),
+      weightUsed: str(b.weightUsed) ?? undefined,
+      feeling: feeling && ['easy', 'just_right', 'tough'].includes(feeling) ? feeling : undefined,
+      completedAt: str(b.completedAt) ?? now.toISOString(),
+    },
+  };
+}
+
+export function validateAdjust(body: unknown) {
+  const b = rec(body);
+  if (!b) return { ok: false as const, error: 'body must be an object' };
+  const action = str(b.action);
+  if (!action || !['rest-day', 'skip-day', 'set-next-day'].includes(action)) {
+    return { ok: false as const, error: "action must be 'rest-day'|'skip-day'|'set-next-day'" };
+  }
+  const dayIndex = num(b.dayIndex);
+  if (action === 'set-next-day' && (dayIndex === null || dayIndex < 0 || dayIndex > 5 || !Number.isInteger(dayIndex))) {
+    return { ok: false as const, error: 'dayIndex must be integer 0-5' };
+  }
+  return { ok: true as const, value: { action, profileId: str(b.profileId) ?? undefined, dayIndex: dayIndex ?? undefined } };
+}
+
+/** Apply an adjust to a profiles array (pure; returns new array + description). */
+export function applyAdjust(profiles: Rec[], adj: { action: string; profileId?: string; dayIndex?: number }, now: Date = new Date()) {
+  const dateISO = dstr(now.getTime());
+  let changed = 0;
+  const next = profiles.map((p) => {
+    if (adj.profileId && str(p.id) !== adj.profileId) return p;
+    changed += 1;
+    const cursor = num(p.programCursor) ?? 0;
+    const history = arr(p.history).filter((h) => { const r = rec(h); return !r || str(r.dateISO) !== dateISO; });
+    if (adj.action === 'rest-day') {
+      return { ...p, restOffsetDays: (num(p.restOffsetDays) ?? 0) + 1,
+        history: [...history, { id: `rest-${dateISO}-${str(p.id)}`, dateISO, type: 'rest', dayNumber: cursor + 1, dayTitle: 'Rest / Flexible Pace', note: 'via Muse' }] };
+    }
+    if (adj.action === 'skip-day') {
+      return { ...p, programCursor: (cursor + 1) % 5, restOffsetDays: (num(p.restOffsetDays) ?? 0) + 1,
+        history: [...history, { id: `rest-${dateISO}-${str(p.id)}`, dateISO, type: 'rest', dayNumber: cursor + 1, dayTitle: 'Rest / Flexible Pace', note: `skipped day ${cursor + 1} via Muse` }] };
+    }
+    return { ...p, programCursor: adj.dayIndex ?? cursor };
+  });
+  return { profiles: next, changed };
+}
