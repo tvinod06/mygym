@@ -65,6 +65,16 @@ state handling, no UI change).
 - `POST /api/agent/log-exercise` `{profileId, exerciseName, weightUsed?,
   setsCompleted?, ...}` — voice set logging via the existing exercise-log
   path. Broadcasts realtime.
+- `POST /api/agent/command` `{action, seconds?}` — voice workout control
+  within the current day: `next-exercise` / `prev-exercise` /
+  `skip-exercise` (clamped to the day's exercise count, set resets to 1),
+  `set-done` (next set + rest, or next exercise when sets complete),
+  `pause-timer` / `resume-timer`, `add-rest-seconds` (default +15),
+  `start-rest` (default: current rest duration). Broadcasts full state
+  over WebSocket; TV applies exercise/set/phase/rest realtime. Note: TV
+  does not currently apply `timerRunning` from cloud state, so pause/
+  resume persist server-side but may not flip the on-screen timer until
+  a UI change applies it.
 - `POST /api/agent/adjust` `{action:'rest-day'|'skip-day'|'set-next-day',
   profileId?, dayIndex?}` — rest/skip recorded in history (note "via Muse"),
   cursor moves are reversible via `set-next-day`. Broadcasts realtime.
