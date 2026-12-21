@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from './agentSummary';
-import { applyAdjust, applyCommand, buildAgentSummaryV2, buildCoach, validateAdjust, validateCommand, validateExerciseLog, validateWeighIn, type AgentCommandAction } from './agentApi';
+import { applyAdjust, applyCommand, applyCompleteWorkout, buildAgentSummaryV2, buildCoach, validateAdjust, validateCommand, validateCompleteWorkout, validateExerciseLog, validateWeighIn, type AgentCommandAction, type CompleteWorkoutInput } from './agentApi';
 
 // Secret set via `wrangler secret put AGENT_TOKEN` (see README "Agent API").
 // Declared here so the generated worker-configuration.d.ts stays untouched;
@@ -692,6 +692,41 @@ export class GymHouseholdDO extends DurableObject<Env> {
     if (adj.action === 'skip-day') training.selectedProgramIndex = ((training.selectedProgramIndex ?? 0) + 1) % 5;
     this.writeFullState({ ...state, profiles, activeTraining: training });
     return { ok: true as const, action: adj.action, changed, reversibleVia: 'set-next-day' };
+  }
+
+  async agentCompleteWorkout(input: CompleteWorkoutInput) {
+    const state = this.readState();
+    if (!state) return { ok: false as const, error: 'no household state' };
+    const { profiles, results, unknownProfileIds, dayIndex } = applyCompleteWorkout(
+      state.profiles as Array<Record<string, unknown>>,
+      input,
+      state.activeTraining.selectedProgramIndex ?? 0,
+    );
+    if (unknownProfileIds.length > 0) {
+      return { ok: false as const, error: `profile not found: ${unknownProfileIds.join(', ')}` };
+    }
+    const training = { ...state.activeTraining };
+    // Completing the day currently on screen moves the TV session to the
+    // next day (like the TV feedback flow); a backfill for another day
+    // leaves the current session untouched.
+    if (training.selectedProgramIndex === dayIndex && dayIndex < 5) {
+      training.selectedProgramIndex = (dayIndex + 1) % 5;
+      training.exerciseIdx = 0;
+      training.currentSet = 1;
+      training.timerRunning = false;
+    }
+    this.writeFullState({ ...state, profiles, activeTraining: training });
+    return {
+      ok: true as const,
+      dayIndex,
+      dateISO: input.dateISO,
+      completed: results.map((r) => ({
+        profileId: r.profileId,
+        alreadyCompleted: r.alreadyCompleted,
+        programCursor: r.programCursor,
+        entry: r.entry,
+      })),
+    };
   }
 
   async agentCommand(cmd: { action: AgentCommandAction; seconds?: number }) {
@@ -1486,6 +1521,12 @@ export default {
         const v = validateAdjust(await readBody());
         if (!v.ok) return json({ error: v.error }, 400);
         const r = await stub.agentAdjust(v.value);
+        return json(r, r.ok ? 200 : 404);
+      }
+      if (url.pathname === '/api/agent/complete-workout' && request.method === 'POST') {
+        const v = validateCompleteWorkout(await readBody());
+        if (!v.ok) return json({ error: v.error }, 400);
+        const r = await stub.agentCompleteWorkout(v.value);
         return json(r, r.ok ? 200 : 404);
       }
       if (url.pathname === '/api/agent/command' && request.method === 'POST') {

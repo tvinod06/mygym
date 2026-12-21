@@ -136,3 +136,84 @@ describe('agent command (voice next exercise)', () => {
     expect(validateCommand(null).ok).toBe(false);
   });
 });
+
+import { applyCompleteWorkout, validateCompleteWorkout } from './agentApi';
+
+describe('agent complete-workout', () => {
+  const profiles = () => ([
+    { id: 'me', currentWeightKg: 87, programCursor: 4, history: [
+      { id: 'h1', dateISO: '2026-12-18', type: 'completed', dayNumber: 4, caloriesBurned: 300 },
+    ] },
+    { id: 'wife', currentWeightKg: 57, programCursor: 4, history: [] },
+  ]);
+  const input = { profileIds: ['me', 'wife'], dayIndex: 4, dateISO: '2026-12-21' };
+
+  it('writes history for both profiles and advances cursor Day5 -> Day1', () => {
+    const r = applyCompleteWorkout(profiles(), input, 4);
+    expect(r.unknownProfileIds).toEqual([]);
+    expect(r.results).toHaveLength(2);
+    for (const p of r.profiles) {
+      expect(p.programCursor).toBe(0);
+      const hist = p.history as Array<Record<string, unknown>>;
+      const entry = hist.find((h) => h.dateISO === '2026-12-21');
+      expect(entry).toMatchObject({ type: 'completed', dayNumber: 5, dayTitle: 'Full Body', durationMinutes: 55 });
+      expect(entry?.caloriesBurned as number).toBeGreaterThan(0);
+    }
+    // existing history preserved
+    expect((r.profiles[0].history as unknown[]).length).toBe(2);
+    // partner calorie estimates differ by weight/role
+    const cals = r.results.map((x) => x.entry.caloriesBurned as number);
+    expect(cals[0]).toBeGreaterThan(cals[1]);
+  });
+
+  it('is idempotent: re-post does not duplicate history or move cursor', () => {
+    const once = applyCompleteWorkout(profiles(), input, 4);
+    const twice = applyCompleteWorkout(once.profiles, input, 4);
+    expect(twice.results.every((x) => x.alreadyCompleted)).toBe(true);
+    for (const p of twice.profiles) {
+      expect(p.programCursor).toBe(0);
+      const hist = p.history as Array<Record<string, unknown>>;
+      expect(hist.filter((h) => h.dateISO === '2026-12-21')).toHaveLength(1);
+    }
+    expect(twice.results[0].entry.id).toBe(once.results[0].entry.id);
+  });
+
+  it('backfill with cursor already advanced leaves cursor put', () => {
+    const moved = profiles().map((p) => ({ ...p, programCursor: 0 }));
+    const r = applyCompleteWorkout(moved, input, 0);
+    expect(r.profiles.map((p) => p.programCursor)).toEqual([0, 0]);
+    expect(r.results.every((x) => !x.alreadyCompleted)).toBe(true);
+  });
+
+  it('replaces a same-date rest entry and reports unknown profiles', () => {
+    const withRest = [{ id: 'me', currentWeightKg: 87, programCursor: 4, history: [
+      { id: 'rest-2026-12-21-me', dateISO: '2026-12-21', type: 'rest', dayNumber: 5 },
+    ] }];
+    const r = applyCompleteWorkout(withRest, { profileIds: ['me', 'nobody'], dayIndex: 4, dateISO: '2026-12-21' }, 4);
+    expect(r.unknownProfileIds).toEqual(['nobody']);
+    const hist = r.profiles[0].history as Array<Record<string, unknown>>;
+    expect(hist).toHaveLength(1);
+    expect(hist[0].type).toBe('completed');
+  });
+
+  it('defaults dayIndex to the current program index', () => {
+    const r = applyCompleteWorkout(profiles(), { profileIds: ['me'], dateISO: '2026-12-21' }, 4);
+    expect(r.dayIndex).toBe(4);
+    expect(r.results[0].entry.dayNumber).toBe(5);
+  });
+
+  it('validates profileIds, dayIndex, date, feeling', () => {
+    expect(validateCompleteWorkout({ profileIds: ['me', 'wife'], dayIndex: 4, dateISO: '2026-12-21' }, NOW))
+      .toMatchObject({ ok: true, value: { profileIds: ['me', 'wife'], dayIndex: 4, dateISO: '2026-12-21' } });
+    expect(validateCompleteWorkout({ profileIds: [] }, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({}, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({ profileIds: ['me'], dayIndex: 9 }, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({ profileIds: ['me'], dayIndex: 1.5 }, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({ profileIds: ['me'], dateISO: '2026-02-30' }, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({ profileIds: ['me'], dateISO: '21-12-2026' }, NOW).ok).toBe(false);
+    expect(validateCompleteWorkout({ profileIds: ['me'], feeling: 'great' }, NOW).ok).toBe(false);
+    // default date is today in America/Denver (2026-12-20T12:00Z = Dec 20 MST)
+    expect(validateCompleteWorkout({ profileIds: ['me'] }, NOW))
+      .toMatchObject({ ok: true, value: { dateISO: '2026-12-20' } });
+  });
+});
