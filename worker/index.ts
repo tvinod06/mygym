@@ -603,12 +603,20 @@ export class GymHouseholdDO extends DurableObject<Env> {
     );
   }
 
+  private bumpMetaUpdatedAt(now = new Date().toISOString()): void {
+    this.ctx.storage.sql.exec(
+      'UPDATE household_meta SET updated_at = ? WHERE id = 1',
+      now,
+    );
+  }
+
   async logExerciseProgress(
     log: ExerciseCompletionLogPayload,
   ): Promise<{ ok: true; completedAt: string }> {
     this.upsertExerciseLog(log);
+    this.bumpMetaUpdatedAt();
     const state = this.readState();
-    if (state) this.broadcastState(state);
+    if (state) this.broadcastState(state, 'state_updated');
     return { ok: true, completedAt: log.completedAt };
   }
 
@@ -626,8 +634,11 @@ export class GymHouseholdDO extends DurableObject<Env> {
     );
   }
 
-  private broadcastState(state: HouseholdCloudPayload): void {
-    const msg = JSON.stringify({ type: 'state', data: state });
+  private broadcastState(
+    state: HouseholdCloudPayload,
+    type: 'state' | 'state_updated' = 'state_updated',
+  ): void {
+    const msg = JSON.stringify({ type, data: state });
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(msg);
@@ -861,9 +872,10 @@ export class GymHouseholdDO extends DurableObject<Env> {
       JSON.stringify(nextConfig),
       now,
     );
+    this.bumpMetaUpdatedAt(now);
     const updatedState = this.readState();
     if (updatedState) {
-      this.broadcastState(updatedState);
+      this.broadcastState(updatedState, 'state_updated');
     }
   }
 

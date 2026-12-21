@@ -217,6 +217,7 @@ export function App() {
   const shellRef = useRef<HTMLDivElement>(null);
   const suppressCloudPushRef = useRef(true);
   const latestCloudPayloadRef = useRef<HouseholdCloudState | null>(null);
+  const lastServerUpdatedAtRef = useRef<number>(0);
   // Track fast 1s timer ticks via ref so semantic state pushes and localStorage writes
   // do NOT fire every single second during an active workout (eliminates sync/WS self-echo thrashing).
   const timerLiveRef = useRef({
@@ -424,18 +425,121 @@ export function App() {
       setRestLeft(cp.restLeft);
       setRestDuration(cp.restDuration);
     }
+    const serverTs = new Date(cloud.updatedAt || 0).getTime();
+    if (Number.isFinite(serverTs) && serverTs > lastServerUpdatedAtRef.current) {
+      lastServerUpdatedAtRef.current = serverTs;
+    }
     savePersistedState(cloud);
     window.setTimeout(() => {
       suppressCloudPushRef.current = false;
     }, 50);
   }, []);
 
-  // 1. Cloudflare Durable Object hydration + backend Spotify persistence + WebSocket sync
+  // 1. Cloudflare Durable Object hydration + backend Spotify persistence + auto-reconnecting WebSocket sync
   useEffect(() => {
     if (pinStatus !== 'unlocked') return;
     let active = true;
     let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
+    let reconnectAttempt = 0;
     suppressCloudPushRef.current = true;
+
+    const clearWsTimers = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (pingTimer !== null) {
+        window.clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    };
+
+    const connectWebSocket = () => {
+      if (!active) return;
+      const wsEndpoint = getWebSocketUrl(householdId);
+      if (!wsEndpoint) return;
+
+      try {
+        const socket = new WebSocket(wsEndpoint);
+        ws = socket;
+
+        socket.onopen = () => {
+          reconnectAttempt = 0;
+          if (pingTimer !== null) window.clearInterval(pingTimer);
+          pingTimer = window.setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN && !document.hidden) {
+              socket.send(JSON.stringify({ type: 'ping' }));
+            }
+          }, 30_000);
+        };
+
+        socket.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data as string) as {
+              type?: string;
+              data?: HouseholdCloudState;
+              state?: HouseholdCloudState;
+            };
+            if (msg.type === 'pong') return;
+            const incoming = msg.data ?? msg.state;
+            if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
+              const incomingTime = new Date(incoming.updatedAt || 0).getTime();
+              if (incoming.clientNonce && incoming.clientNonce === TAB_CLIENT_NONCE) {
+                if (Number.isFinite(incomingTime) && incomingTime > lastServerUpdatedAtRef.current) {
+                  lastServerUpdatedAtRef.current = incomingTime;
+                }
+                return;
+              }
+              // Always apply explicit live backend mutations from other devices/agents
+              // (avoids clock-skew or local render timestamps silently dropping realtime updates).
+              if (msg.type === 'state_updated' || incomingTime > lastServerUpdatedAtRef.current) {
+                applyCloudState(incoming);
+              }
+            }
+          } catch {
+            // ignore non-json frames
+          }
+        };
+
+        socket.onclose = () => {
+          if (pingTimer !== null) {
+            window.clearInterval(pingTimer);
+            pingTimer = null;
+          }
+          if (!active) return;
+          const delayMs = Math.min(15_000, 1000 * Math.pow(2, reconnectAttempt));
+          reconnectAttempt += 1;
+          reconnectTimer = window.setTimeout(connectWebSocket, delayMs);
+        };
+
+        socket.onerror = () => {
+          try {
+            socket.close();
+          } catch {
+            // ignore close error
+          }
+        };
+      } catch {
+        if (!active) return;
+        const delayMs = Math.min(15_000, 1000 * Math.pow(2, reconnectAttempt));
+        reconnectAttempt += 1;
+        reconnectTimer = window.setTimeout(connectWebSocket, delayMs);
+      }
+    };
+
+    const handleOnline = () => {
+      if (!active) return;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        if (reconnectTimer !== null) {
+          window.clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        reconnectAttempt = 0;
+        connectWebSocket();
+      }
+    };
 
     async function hydrate() {
       const localSnapshot = loadPersistedState();
@@ -453,6 +557,10 @@ export function App() {
               ? localSnapshot
               : cloudState;
         baseState = mergedProfiles;
+        const serverTs = new Date(cloudState.updatedAt || 0).getTime();
+        if (Number.isFinite(serverTs) && serverTs > lastServerUpdatedAtRef.current) {
+          lastServerUpdatedAtRef.current = serverTs;
+        }
       }
 
       try {
@@ -469,7 +577,12 @@ export function App() {
           };
           setStatusBanner(`Spotify connected: ${callbackRes.account.displayName}`);
           applyCloudState(baseState);
-          void pushCloudHouseholdState(householdId, baseState);
+          void pushCloudHouseholdState(householdId, baseState, (savedAt) => {
+            const ts = new Date(savedAt).getTime();
+            if (Number.isFinite(ts) && ts > lastServerUpdatedAtRef.current) {
+              lastServerUpdatedAtRef.current = ts;
+            }
+          });
         } else {
           const hydratedSpotify = await hydrateSpotifyFromBackend(householdId);
           if (active) {
@@ -504,43 +617,21 @@ export function App() {
         applyCloudState(baseState);
       }
 
-      try {
-        const wsEndpoint = getWebSocketUrl(householdId);
-        if (wsEndpoint) {
-          ws = new WebSocket(wsEndpoint);
-          ws.onmessage = (event) => {
-            try {
-              const msg = JSON.parse(event.data as string) as {
-                type?: string;
-                data?: HouseholdCloudState;
-                state?: HouseholdCloudState;
-              };
-              const incoming = msg.data ?? msg.state;
-              if ((msg.type === 'state' || msg.type === 'state_updated') && incoming) {
-                if (incoming.clientNonce && incoming.clientNonce === TAB_CLIENT_NONCE) {
-                  return;
-                }
-                const incomingTime = new Date(incoming.updatedAt || 0).getTime();
-                const currentTime = new Date(latestCloudPayloadRef.current?.updatedAt || 0).getTime();
-                if (incomingTime > currentTime) {
-                  applyCloudState(incoming);
-                }
-              }
-            } catch {
-              // ignore non-json frames
-            }
-          };
-        }
-      } catch {
-        // fallback cleanly to HTTP PUT sync
-      }
+      connectWebSocket();
     }
 
+    window.addEventListener('online', handleOnline);
     void hydrate();
 
     return () => {
       active = false;
-      ws?.close();
+      window.removeEventListener('online', handleOnline);
+      clearWsTimers();
+      try {
+        ws?.close();
+      } catch {
+        // ignore close error
+      }
     };
   }, [applyCloudState, householdId, pinStatus]);
 
@@ -553,7 +644,12 @@ export function App() {
     if (suppressCloudPushRef.current) return;
 
     const handle = window.setTimeout(() => {
-      void pushCloudHouseholdState(householdId, payload);
+      void pushCloudHouseholdState(householdId, payload, (savedAt) => {
+        const ts = new Date(savedAt).getTime();
+        if (Number.isFinite(ts) && ts > lastServerUpdatedAtRef.current) {
+          lastServerUpdatedAtRef.current = ts;
+        }
+      });
     }, 350);
 
     return () => window.clearTimeout(handle);

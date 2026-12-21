@@ -370,6 +370,7 @@ export async function fetchCloudHouseholdState(
 export async function pushCloudHouseholdState(
   householdId: string,
   state: HouseholdCloudState,
+  onSaved?: (updatedAt: string) => void,
 ): Promise<boolean> {
   try {
     const base = getApiBaseUrl();
@@ -387,7 +388,14 @@ export async function pushCloudHouseholdState(
         body: JSON.stringify(sanitizedState),
       },
     );
-    return res.ok;
+    if (!res.ok) return false;
+    if (onSaved) {
+      const data = (await res.json().catch(() => null)) as { state?: { updatedAt?: string } } | null;
+      if (data?.state?.updatedAt) {
+        onSaved(data.state.updatedAt);
+      }
+    }
+    return true;
   } catch {
     return false;
   }
