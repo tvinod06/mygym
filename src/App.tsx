@@ -43,7 +43,7 @@ import {
   hydrateSpotifyFromBackend,
   type SpotifyBackendStatus,
 } from './lib/spotifyAuth';
-import { useTvScreenWakeLock } from './lib/wakeLock';
+import { useTvFullscreen, useTvScreenWakeLock } from './lib/wakeLock';
 import {
   getHouseholdId,
   loadPersistedState,
@@ -316,6 +316,7 @@ export function App() {
   const wakeLock = useTvScreenWakeLock(
     pinStatus === 'unlocked' && (screen === 'home' || screen === 'workout'),
   );
+  const fullscreen = useTvFullscreen(() => wakeLock.retryWakeLock());
 
   const handleLockApp = useCallback(
     (expired = false) => {
@@ -1138,6 +1139,8 @@ export function App() {
 
   // Start Today's Workout -> Starts Pre-Workout Warm-Up first unless already done today or user picked a later exercise
   const handleStartDayWorkout = () => {
+    void fullscreen.enterFullscreen();
+    wakeLock.retryWakeLock();
     const warmKey = `${getTodayISO()}:day${activeDay.dayNumber}`;
     const shouldStartWithWarmup =
       Boolean(activeDay.warmup) && inWarmup && !completedWarmupDays.includes(warmKey);
@@ -1540,6 +1543,17 @@ export function App() {
                   Tap: Keep Awake
                 </button>
               )}
+              {fullscreen.supported && (
+                <button
+                  type="button"
+                  className="nav-step-btn"
+                  onClick={() => {
+                    void fullscreen.toggleFullscreen();
+                  }}
+                >
+                  {fullscreen.isFullscreen ? 'Exit Full' : 'Full Screen'}
+                </button>
+              )}
               <button
                 type="button"
                 className="nav-step-btn"
@@ -1889,6 +1903,17 @@ export function App() {
                   onClick={wakeLock.retryWakeLock}
                 >
                   Tap: Keep Awake
+                </button>
+              )}
+              {fullscreen.supported && (
+                <button
+                  type="button"
+                  className="nav-step-btn"
+                  onClick={() => {
+                    void fullscreen.toggleFullscreen();
+                  }}
+                >
+                  {fullscreen.isFullscreen ? 'Exit Full' : 'Full Screen'}
                 </button>
               )}
               <button

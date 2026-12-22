@@ -95,12 +95,12 @@ export function useTvScreenWakeLock(active: boolean): TvScreenWakeLockState {
       vid.setAttribute('aria-hidden', 'true');
       vid.disablePictureInPicture = true;
       vid.disableRemotePlayback = true;
-      vid.width = 4;
-      vid.height = 4;
-      // Non-zero pixel box, opacity (>= 5/255), and non-occluded z-index so Chromium/Tizen
-      // does not suspend the media power wake-lock behind opaque backgrounds.
+      vid.width = 16;
+      vid.height = 16;
+      // Native 16x16 box, visible opacity (>= 10/255), and non-occluded z-index so Samsung TV
+      // Chromium/Tizen treats it as an active media surface and does not drop the wake lock.
       vid.style.cssText =
-        'position:fixed;bottom:2px;right:2px;width:4px;height:4px;display:block;opacity:0.02;pointer-events:none;z-index:1;';
+        'position:fixed;bottom:0;right:0;width:16px;height:16px;display:block;opacity:0.04;pointer-events:none;z-index:1;';
       vid.src = SILENT_KEEPAWAKE_MP4_DATA_URI;
 
       vid.addEventListener('playing', () => {
@@ -256,5 +256,123 @@ export function useTvScreenWakeLock(active: boolean): TvScreenWakeLockState {
     retryWakeLock: () => {
       void acquireAll();
     },
+  };
+}
+
+interface FullscreenDocument extends Document {
+  webkitFullscreenElement?: Element | null;
+  msFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  msExitFullscreen?: () => Promise<void> | void;
+}
+
+interface FullscreenElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  msRequestFullscreen?: () => Promise<void> | void;
+}
+
+function getActiveFullscreenEl(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? doc.msFullscreenElement ?? null;
+}
+
+function isFullscreenSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  const root = document.documentElement as FullscreenElement;
+  return Boolean(
+    root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen,
+  );
+}
+
+export interface TvFullscreenState {
+  isFullscreen: boolean;
+  supported: boolean;
+  enterFullscreen: () => Promise<boolean>;
+  exitFullscreen: () => Promise<void>;
+  toggleFullscreen: () => Promise<void>;
+}
+
+/**
+ * Fullscreen mode controller supporting standard Fullscreen API plus Tizen/WebKit prefixes.
+ * Samsung Smart TV Internet Browser keeps display power awake far more reliably in fullscreen.
+ */
+export function useTvFullscreen(onEnter?: () => void): TvFullscreenState {
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(getActiveFullscreenEl()));
+  const [supported] = useState<boolean>(() => isFullscreenSupported());
+  const onEnterRef = useRef(onEnter);
+  onEnterRef.current = onEnter;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const sync = () => {
+      const nowFull = Boolean(getActiveFullscreenEl());
+      setIsFullscreen(nowFull);
+      if (nowFull) {
+        onEnterRef.current?.();
+      }
+    };
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+    };
+  }, []);
+
+  const enterFullscreen = useCallback(async (): Promise<boolean> => {
+    if (typeof document === 'undefined') return false;
+    if (getActiveFullscreenEl()) {
+      onEnterRef.current?.();
+      return true;
+    }
+    const root = document.documentElement as FullscreenElement;
+    try {
+      if (root.requestFullscreen) {
+        await root.requestFullscreen();
+      } else if (root.webkitRequestFullscreen) {
+        await root.webkitRequestFullscreen();
+      } else if (root.msRequestFullscreen) {
+        await root.msRequestFullscreen();
+      } else {
+        return false;
+      }
+      onEnterRef.current?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const exitFullscreen = useCallback(async (): Promise<void> => {
+    if (typeof document === 'undefined' || !getActiveFullscreenEl()) return;
+    const doc = document as FullscreenDocument;
+    try {
+      if (doc.exitFullscreen) {
+        await doc.exitFullscreen();
+      } else if (doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      } else if (doc.msExitFullscreen) {
+        await doc.msExitFullscreen();
+      }
+    } catch {
+      // ignore exit errors
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async (): Promise<void> => {
+    if (getActiveFullscreenEl()) {
+      await exitFullscreen();
+    } else {
+      await enterFullscreen();
+    }
+  }, [enterFullscreen, exitFullscreen]);
+
+  return {
+    isFullscreen,
+    supported,
+    enterFullscreen,
+    exitFullscreen,
+    toggleFullscreen,
   };
 }
