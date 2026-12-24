@@ -105,31 +105,56 @@ export function ExerciseVideoGuide({
   const [apiFallback, setApiFallback] = useState(false);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const fallbackIframeRef = useRef<HTMLIFrameElement>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const shouldMuteRef = useRef<boolean>(spotifyPlaying);
+  const spotifyPlayingRef = useRef<boolean>(spotifyPlaying);
   const pausedByOverlayRef = useRef<boolean>(pausedByModal);
+  const duckResumeCountRef = useRef<number>(0);
 
   const shouldMute = spotifyPlaying || manualMuted;
   shouldMuteRef.current = shouldMute;
+  spotifyPlayingRef.current = spotifyPlaying;
   pausedByOverlayRef.current = pausedByModal;
 
-  const applyMuteState = useCallback((player: YTPlayerInstance, muted: boolean) => {
+  const sendFallbackCommand = useCallback((func: string, args: unknown[] = []) => {
+    const win = fallbackIframeRef.current?.contentWindow;
+    if (!win) return;
     try {
-      if (muted) {
-        player.mute();
-      } else {
-        player.unMute();
-        player.setVolume(100);
-        setAutoplayNeedsTap(false);
-        const state = player.getPlayerState?.();
-        if (state === 2 || state === -1 || state === 5) {
-          player.playVideo();
-        }
-      }
+      win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
     } catch {
-      // ignore transient YT player state error
+      // ignore cross-origin postMessage errors
     }
   }, []);
+
+  // Reset autoplay warning whenever moving to a new exercise video
+  useEffect(() => {
+    setAutoplayNeedsTap(false);
+    duckResumeCountRef.current = 0;
+  }, [videoId]);
+
+  const applyMuteState = useCallback(
+    (player: YTPlayerInstance, muted: boolean, ensurePlaying = true) => {
+      try {
+        if (muted) {
+          player.mute();
+        } else {
+          player.unMute();
+          player.setVolume(100);
+          setAutoplayNeedsTap(false);
+        }
+        if (ensurePlaying && !pausedByOverlayRef.current && !document.hidden) {
+          const state = player.getPlayerState?.();
+          if (state !== 1 && state !== 3) {
+            player.playVideo();
+          }
+        }
+      } catch {
+        // ignore transient YT player state error
+      }
+    },
+    [],
+  );
 
   // Recreate YT.Player cleanly per exercise so Chromium releases prior MSE video buffers
   // instead of accumulating memory/VRAM across a long TV workout session.
@@ -140,6 +165,7 @@ export function ExerciseVideoGuide({
 
     let mounted = true;
     let autoplayCheckTimeout: number | null = null;
+    let duckResumeTimeout: number | null = null;
     const targetNode = document.createElement('div');
     container.replaceChildren(targetNode);
 
@@ -168,15 +194,16 @@ export function ExerciseVideoGuide({
               if (!mounted) return;
               playerRef.current = event.target;
               setPlayerReady(true);
-              applyMuteState(event.target, shouldMuteRef.current);
 
               if (pausedByOverlayRef.current || document.hidden) {
+                applyMuteState(event.target, shouldMuteRef.current, false);
                 event.target.pauseVideo();
                 return;
               }
 
-              event.target.playVideo();
+              applyMuteState(event.target, shouldMuteRef.current, true);
 
+              // Give slow TV Wi-Fi / YouTube buffering enough time before deciding autoplay was blocked.
               if (!shouldMuteRef.current) {
                 autoplayCheckTimeout = window.setTimeout(() => {
                   if (!mounted || shouldMuteRef.current || pausedByOverlayRef.current || document.hidden) {
@@ -184,7 +211,8 @@ export function ExerciseVideoGuide({
                   }
                   try {
                     const st = event.target.getPlayerState?.();
-                    if (st === -1 || st === 2 || st === 5) {
+                    // Only mute-fallback if genuinely paused/blocked (never while actively playing=1 or buffering=3)
+                    if (st === 2 || st === -1 || st === 5) {
                       event.target.mute();
                       event.target.playVideo();
                       setAutoplayNeedsTap(true);
@@ -192,13 +220,63 @@ export function ExerciseVideoGuide({
                   } catch {
                     // ignore
                   }
-                }, 900);
+                }, 3500);
               }
             },
             onStateChange: (event) => {
               if (!mounted) return;
-              if (event.data === 0 && !pausedByOverlayRef.current && !document.hidden) {
+              if (pausedByOverlayRef.current || document.hidden) return;
+
+              // Loop video cleanly when ended
+              if (event.data === 0) {
+                if (shouldMuteRef.current) {
+                  event.target.mute();
+                } else {
+                  event.target.unMute();
+                  event.target.setVolume(100);
+                }
                 event.target.playVideo();
+                return;
+              }
+
+              // Guarantee audio stays unmuted once playback genuinely starts unless muted/ducked
+              if (event.data === 1) {
+                duckResumeCountRef.current = 0;
+                if (shouldMuteRef.current) {
+                  try {
+                    event.target.mute();
+                  } catch {
+                    // ignore
+                  }
+                } else {
+                  try {
+                    if (event.target.isMuted?.()) {
+                      event.target.unMute();
+                    }
+                    event.target.setVolume(100);
+                    setAutoplayNeedsTap(false);
+                  } catch {
+                    // ignore
+                  }
+                }
+                return;
+              }
+
+              // If browser/TV audio-focus pauses YouTube when Spotify starts playing, keep video running muted
+              if (event.data === 2 && spotifyPlayingRef.current && duckResumeCountRef.current < 4) {
+                duckResumeCountRef.current += 1;
+                if (duckResumeTimeout !== null) window.clearTimeout(duckResumeTimeout);
+                duckResumeTimeout = window.setTimeout(() => {
+                  if (!mounted || !spotifyPlayingRef.current || pausedByOverlayRef.current || document.hidden) {
+                    return;
+                  }
+                  try {
+                    event.target.mute();
+                    event.target.playVideo();
+                  } catch {
+                    // ignore
+                  }
+                }, 180);
               }
             },
           },
@@ -217,6 +295,9 @@ export function ExerciseVideoGuide({
       if (autoplayCheckTimeout !== null) {
         window.clearTimeout(autoplayCheckTimeout);
       }
+      if (duckResumeTimeout !== null) {
+        window.clearTimeout(duckResumeTimeout);
+      }
       setPlayerReady(false);
       try {
         playerRef.current?.destroy();
@@ -233,14 +314,23 @@ export function ExerciseVideoGuide({
   // Pause active video playback when a full-screen modal opens or the TV browser tab hides
   useEffect(() => {
     const syncOverlayPlayback = () => {
+      if (apiFallback) {
+        if (pausedByModal || document.hidden) {
+          sendFallbackCommand('pauseVideo');
+        } else {
+          sendFallbackCommand(shouldMuteRef.current ? 'mute' : 'unMute');
+          if (!shouldMuteRef.current) sendFallbackCommand('setVolume', [100]);
+          sendFallbackCommand('playVideo');
+        }
+        return;
+      }
       const player = playerRef.current;
       if (!player || !playerReady) return;
       try {
         if (pausedByModal || document.hidden) {
           player.pauseVideo();
         } else {
-          player.playVideo();
-          applyMuteState(player, shouldMuteRef.current);
+          applyMuteState(player, shouldMuteRef.current, true);
         }
       } catch {
         // ignore transient player state error
@@ -250,13 +340,43 @@ export function ExerciseVideoGuide({
     syncOverlayPlayback();
     document.addEventListener('visibilitychange', syncOverlayPlayback);
     return () => document.removeEventListener('visibilitychange', syncOverlayPlayback);
-  }, [applyMuteState, pausedByModal, playerReady]);
+  }, [apiFallback, applyMuteState, pausedByModal, playerReady, sendFallbackCommand]);
 
-  // Automatically mute YouTube audio when Spotify starts playing and unmute when Spotify pauses/stops
+  // Automatically mute YouTube audio when Spotify plays (keeping the video rolling!)
+  // and unmute cleanly when Spotify pauses or stops.
   useEffect(() => {
+    duckResumeCountRef.current = 0;
+
+    if (apiFallback) {
+      sendFallbackCommand(shouldMute ? 'mute' : 'unMute');
+      if (!shouldMute) sendFallbackCommand('setVolume', [100]);
+      if (!pausedByOverlayRef.current && !document.hidden) {
+        sendFallbackCommand('playVideo');
+      }
+      return;
+    }
+
     if (!playerReady || !playerRef.current) return;
-    applyMuteState(playerRef.current, shouldMute);
-  }, [applyMuteState, playerReady, shouldMute]);
+    const player = playerRef.current;
+    applyMuteState(player, shouldMute, true);
+
+    if (!spotifyPlaying) return;
+    // Follow-up resume check in case Spotify Web Playback SDK steals audio focus ~300ms after state event
+    const keepPlayingId = window.setTimeout(() => {
+      if (!spotifyPlayingRef.current || pausedByOverlayRef.current || document.hidden) return;
+      try {
+        player.mute();
+        const st = player.getPlayerState?.();
+        if (st !== 1 && st !== 3) {
+          player.playVideo();
+        }
+      } catch {
+        // ignore
+      }
+    }, 450);
+
+    return () => window.clearTimeout(keepPlayingId);
+  }, [apiFallback, applyMuteState, playerReady, sendFallbackCommand, shouldMute, spotifyPlaying]);
 
   const handleAudioBadgeClick = () => {
     if (spotifyPlaying) {
@@ -265,29 +385,41 @@ export function ExerciseVideoGuide({
     if (autoplayNeedsTap) {
       setManualMuted(false);
       setAutoplayNeedsTap(false);
-      if (playerRef.current) {
-        applyMuteState(playerRef.current, false);
+      if (apiFallback) {
+        sendFallbackCommand('unMute');
+        sendFallbackCommand('setVolume', [100]);
+        sendFallbackCommand('playVideo');
+      } else if (playerRef.current) {
+        applyMuteState(playerRef.current, false, true);
       }
       return;
     }
     const nextManual = !manualMuted;
     setManualMuted(nextManual);
-    if (playerRef.current) {
-      applyMuteState(playerRef.current, nextManual);
+    if (apiFallback) {
+      sendFallbackCommand(nextManual ? 'mute' : 'unMute');
+      if (!nextManual) sendFallbackCommand('setVolume', [100]);
+      sendFallbackCommand('playVideo');
+    } else if (playerRef.current) {
+      applyMuteState(playerRef.current, nextManual, true);
     }
   };
 
-  const fallbackEmbedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=${
-    shouldMute ? 1 : 0
-  }&loop=1&playlist=${videoId}&rel=0&modestbranding=1&enablejsapi=1`;
+  // Never tie React iframe key to mute state so ducking/unmuting never reloads or pauses the iframe
+  const fallbackEmbedSrc = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=0&loop=1&playlist=${videoId}&rel=0&modestbranding=1&enablejsapi=1`;
 
   return (
     <div className="media-grid">
-      <div className="video-card">
+      <div
+        className="video-card"
+        data-yt-muted={shouldMute ? 'true' : 'false'}
+        data-spotify-ducked={spotifyPlaying ? 'true' : 'false'}
+      >
         <div className="video-iframe-wrap">
           {apiFallback ? (
             <iframe
-              key={`${videoId}-${shouldMute ? 'm' : 'u'}`}
+              ref={fallbackIframeRef}
+              key={videoId}
               src={fallbackEmbedSrc}
               title={`${exerciseName} demonstration`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

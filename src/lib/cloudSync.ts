@@ -430,7 +430,7 @@ export async function pushExerciseCompletionLog(
       method: 'POST',
       headers: getSessionHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
-      body: JSON.stringify(log),
+      body: JSON.stringify({ ...log, clientNonce: TAB_CLIENT_NONCE }),
     });
     return res.ok;
   } catch {

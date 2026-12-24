@@ -912,32 +912,41 @@ export function App() {
     [activeDay.dayNumber, activeDay.exercises, activeDayExercises, announceWorkoutStart, soundEnabled],
   );
 
-  // Unified Complete Set / Complete Workout action (or finish Warm-Up via remote/button)
+  // Unified Complete Set / Complete Workout action (or finish Warm-Up via remote/button).
+  // Preserves raw `currentSet` = last completed set during `'rest'` for Muse voice compatibility,
+  // while advancing the UI display & completion button immediately to the next set (`activeDisplaySet`).
   const handleCompleteSetOrWorkout = useCallback(() => {
     if (inWarmup) {
       finishWarmupAndStartWorkout(true);
       return;
     }
-    const finishedExercise = currentSet >= activeExercise.setsCount;
+    const setBeingCompleted =
+      timerPhase === 'rest'
+        ? Math.min(currentSet + 1, activeExercise.setsCount)
+        : currentSet;
+    const finishedExercise = setBeingCompleted >= activeExercise.setsCount;
     if (sessionMode === 'together') {
       setActiveTurnPartner((prev) => (prev === 'A' ? 'B' : 'A'));
     }
 
     if (finishedExercise) {
+      setCurrentSet(activeExercise.setsCount);
+      setTimerPhase('work');
       setTimerRunning(false);
       setLogWeightsModalOpen(true);
       return;
     }
 
-    persistCompletedExercise(currentSet, false);
+    persistCompletedExercise(setBeingCompleted, false);
+    setCurrentSet(setBeingCompleted);
     setTimerPhase('rest');
     setRestLeft(restDuration);
     setTimerRunning(true);
     playTone('rest', soundEnabled);
     speakCoach(
       sessionMode === 'together'
-        ? `Set ${currentSet} complete! Switch turns and rest ${restDuration} seconds.`
-        : `Set ${currentSet} complete! Rest ${restDuration} seconds.`,
+        ? `Set ${setBeingCompleted} complete! Switch turns and rest ${restDuration} seconds for Set ${setBeingCompleted + 1}.`
+        : `Set ${setBeingCompleted} complete! Rest ${restDuration} seconds for Set ${setBeingCompleted + 1}.`,
       voiceEnabled,
     );
   }, [
@@ -949,6 +958,7 @@ export function App() {
     restDuration,
     sessionMode,
     soundEnabled,
+    timerPhase,
     voiceEnabled,
   ]);
 
@@ -1096,17 +1106,17 @@ export function App() {
     setRestLeft(restDuration);
   }, [activeDay.warmup?.durationSeconds, inWarmup, restDuration]);
 
+  // Guard one-shot transitions cleanly outside React state updaters (prevents Strict Mode double-skip)
+  const restAdvanceHandledRef = useRef(false);
+  const warmupFinishHandledRef = useRef(false);
+
   // Active Countdown / Elapsed Interval (handles Warm-Up countdown, Set Elapsed, and Rest countdown)
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
       if (inWarmup) {
         setWarmupLeft((prev) => {
-          if (prev <= 1) {
-            playTone('complete', soundEnabled);
-            window.setTimeout(() => finishWarmupAndStartWorkout(true), 20);
-            return 0;
-          }
+          if (prev <= 1) return 0;
           if (prev <= 4) playTone('tick', soundEnabled);
           return prev - 1;
         });
@@ -1114,18 +1124,42 @@ export function App() {
         setWorkElapsed((prev) => prev + 1);
       } else if (timerPhase === 'rest') {
         setRestLeft((prev) => {
-          if (prev <= 1) {
-            playTone('complete', soundEnabled);
-            window.setTimeout(() => advanceAfterRest(), 20);
-            return 0;
-          }
+          if (prev <= 1) return 0;
           if (prev <= 4) playTone('tick', soundEnabled);
           return prev - 1;
         });
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [advanceAfterRest, finishWarmupAndStartWorkout, inWarmup, soundEnabled, timerPhase, timerRunning]);
+  }, [inWarmup, soundEnabled, timerPhase, timerRunning]);
+
+  useEffect(() => {
+    if (timerRunning && inWarmup && warmupLeft <= 0 && !warmupFinishHandledRef.current) {
+      warmupFinishHandledRef.current = true;
+      playTone('complete', soundEnabled);
+      finishWarmupAndStartWorkout(true);
+    }
+    if (!inWarmup || warmupLeft > 0) {
+      warmupFinishHandledRef.current = false;
+    }
+  }, [finishWarmupAndStartWorkout, inWarmup, soundEnabled, timerRunning, warmupLeft]);
+
+  useEffect(() => {
+    if (
+      timerRunning &&
+      timerPhase === 'rest' &&
+      !inWarmup &&
+      restLeft <= 0 &&
+      !restAdvanceHandledRef.current
+    ) {
+      restAdvanceHandledRef.current = true;
+      playTone('complete', soundEnabled);
+      advanceAfterRest();
+    }
+    if (timerPhase !== 'rest' || restLeft > 0) {
+      restAdvanceHandledRef.current = false;
+    }
+  }, [advanceAfterRest, inWarmup, restLeft, soundEnabled, timerPhase, timerRunning]);
 
   const handleAdjustRest = (delta: number) => {
     const nextDur = Math.max(15, Math.min(240, restDuration + delta));
@@ -1392,6 +1426,10 @@ export function App() {
     [activeProfile.id, exerciseLogs, todayISO],
   );
   const activeExerciseDoneToday = completedTodayIds.has(activeExercise.id);
+  const activeDisplaySet =
+    timerPhase === 'rest'
+      ? Math.min(currentSet + 1, activeExercise.setsCount)
+      : Math.min(currentSet, activeExercise.setsCount);
   const todayDoneCount = activeDayExercises.filter((ex) => completedTodayIds.has(ex.id)).length;
   const activeDayCalories = estimateDayCalories(
     activeDay,
@@ -2136,7 +2174,7 @@ export function App() {
 
                     <div className="workout-specs">
                       <span className="spec-pill highlight">
-                        Set {currentSet} of {activeExercise.setsCount}
+                        Set {activeDisplaySet} of {activeExercise.setsCount}
                       </span>
                       <span className="spec-pill">{activeExercise.repsLabel}</span>
                       <span className="spec-pill">
@@ -2240,7 +2278,7 @@ export function App() {
                   targetMuscles={activeExercise.targetMuscles}
                   videoId={activeExercise.youtubeFormVideoId}
                   setsCount={activeExercise.setsCount}
-                  currentSet={currentSet}
+                  currentSet={activeDisplaySet}
                   exerciseDone={activeExerciseDoneToday}
                   spotifyPlaying={spotifyPlaying}
                   pausedByModal={anyModalOpen}
@@ -2249,7 +2287,7 @@ export function App() {
                 {/* Giant Color-Coded Action Buttons (15-ft TV Readability) */}
                 <div
                   className={`action-row ${
-                    currentSet < activeExercise.setsCount ? 'five-btns' : 'four-btns'
+                    activeDisplaySet < activeExercise.setsCount ? 'five-btns' : 'four-btns'
                   }`}
                 >
                   <button
@@ -2263,12 +2301,12 @@ export function App() {
                     </svg>
                     <span>
                       {timerPhase === 'rest'
-                        ? `Start Set ${Math.min(currentSet + 1, activeExercise.setsCount)}`
+                        ? `Start Set ${activeDisplaySet}`
                         : timerRunning
-                          ? `Set ${currentSet} Active`
+                          ? `Set ${activeDisplaySet} Active`
                           : workElapsed > 0
-                            ? `Resume Set ${currentSet}`
-                            : `Start Set ${currentSet}`}
+                            ? `Resume Set ${activeDisplaySet}`
+                            : `Start Set ${activeDisplaySet}`}
                     </span>
                   </button>
 
@@ -2281,13 +2319,13 @@ export function App() {
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                     <span>
-                      {currentSet >= activeExercise.setsCount
+                      {activeDisplaySet >= activeExercise.setsCount
                         ? 'Finish Workout & Log'
-                        : `Complete Set ${currentSet}`}
+                        : `Complete Set ${activeDisplaySet}`}
                     </span>
                   </button>
 
-                  {currentSet < activeExercise.setsCount && (
+                  {activeDisplaySet < activeExercise.setsCount && (
                     <button
                       type="button"
                       className="action-btn btn-finish-now"

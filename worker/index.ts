@@ -612,11 +612,17 @@ export class GymHouseholdDO extends DurableObject<Env> {
 
   async logExerciseProgress(
     log: ExerciseCompletionLogPayload,
+    clientNonce?: string,
   ): Promise<{ ok: true; completedAt: string }> {
     this.upsertExerciseLog(log);
     this.bumpMetaUpdatedAt();
     const state = this.readState();
-    if (state) this.broadcastState(state, 'state_updated');
+    if (state) {
+      const broadcastPayload: HouseholdCloudPayload = clientNonce
+        ? { ...state, clientNonce }
+        : state;
+      this.broadcastState(broadcastPayload, 'state_updated');
+    }
     return { ok: true, completedAt: log.completedAt };
   }
 
@@ -1562,8 +1568,12 @@ export default {
     }
 
     if (url.pathname === '/api/exercise-log' && (request.method === 'POST' || request.method === 'PUT')) {
-      const body = (await request.json()) as ExerciseCompletionLogPayload;
-      const result = await stub.logExerciseProgress(body);
+      const body = (await request.json()) as ExerciseCompletionLogPayload & { clientNonce?: string };
+      const { clientNonce, ...log } = body;
+      const result = await stub.logExerciseProgress(
+        log,
+        typeof clientNonce === 'string' && clientNonce.length > 0 ? clientNonce : undefined,
+      );
       return withCors(Response.json(result), request);
     }
 
